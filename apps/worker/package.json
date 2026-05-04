@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@acp/adapter-copilot-pr": "workspace:*",
     "@acp/contracts": "workspace:*",
     "@acp/evidence": "workspace:*",
     "@acp/orchestrator": "workspace:*",

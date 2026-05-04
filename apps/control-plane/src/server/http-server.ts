@@ -8,9 +8,9 @@ export interface HttpServerOptions {
 export async function startHttpServer(app: FastifyInstance, options: HttpServerOptions): Promise<void> {
   try {
     await app.listen({ host: options.host, port: options.port });
-    app.log.info(`control-plane listening on http://${options.host}:${options.port}`);
+    (app.log as any).info(`control-plane listening on http://${options.host}:${options.port}`);
   } catch (error) {
-    app.log.error(error);
+    (app.log as any).error(error);
     process.exit(1);
   }
 }

@@ -7,6 +7,7 @@ import {
   reviewTaskQueueName,
   syncEventsQueueName
 } from "@acp/worker-queues";
+import { RunProjectionStore } from "@acp/persistence";
 import { createSyncEventsQueue } from "./queues/sync-events.queue";
 import { processRunTask } from "./processors/run-task.processor";
 import { processReviewTask } from "./processors/review-task.processor";
@@ -15,6 +16,7 @@ import { processSyncEventsTask } from "./processors/sync-events.processor";
 const REDIS_URL = process.env.ACP_REDIS_URL || "redis://localhost:6379";
 
 const redis = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
+const runProjectionStore = new RunProjectionStore(redis);
 
 const runTaskQueueEvents = new QueueEvents(runTaskQueueName, { connection: redis });
 const reviewTaskQueueEvents = new QueueEvents(reviewTaskQueueName, { connection: redis });
@@ -30,7 +32,7 @@ export async function startWorker() {
   createReviewTaskQueue(redis);
   createSyncEventsQueue(redis);
 
-  const runTaskWorker = new Worker(runTaskQueueName, processRunTask, { connection: redis });
+  const runTaskWorker = new Worker(runTaskQueueName, (job) => processRunTask(job, runProjectionStore), { connection: redis });
   const reviewTaskWorker = new Worker(reviewTaskQueueName, processReviewTask, { connection: redis });
   const syncEventsWorker = new Worker(syncEventsQueueName, processSyncEventsTask, { connection: redis });
 

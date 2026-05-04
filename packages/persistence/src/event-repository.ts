@@ -1,14 +1,14 @@
 import type { Event } from "@acp/contracts";
 
 export class EventRepository {
-  private readonly events: Event[] = [];
+  private readonly events = new Map<string, Event>();
 
   append(event: Event): Event {
-    this.events.push(event);
+    this.events.set(event.id, event);
     return event;
   }
 
   listByRunId(runId: string): Event[] {
-    return this.events.filter((event) => event.runId === runId);
+    return [...this.events.values()].filter((event) => event.runId === runId);
   }
 }

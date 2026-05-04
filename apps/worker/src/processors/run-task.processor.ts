@@ -1,22 +1,69 @@
 import type { Job } from "bullmq";
-import type { Task, Run, EvidenceBundle, ReviewDecision, PolicyConfig } from "@acp/contracts";
+// Import adapter dynamically at runtime to avoid a hard compile-time dependency
+// on the adapter package's build output during workspace typechecking.
+import type { Event, Task, Run, EvidenceBundle, ReviewDecision, PolicyConfig } from "@acp/contracts";
+import type { ExecutionContext } from "@acp/contracts";
+import { buildAdapterEvidenceBundle } from "@acp/evidence";
 import { orchestrateRun } from "@acp/orchestrator";
+import type { NextAction } from "@acp/orchestrator";
 import { transitionRunState } from "@acp/orchestrator";
+import type { RunProjectionStore } from "@acp/persistence";
 import type { RunTaskJobData } from "@acp/worker-queues";
 
-export async function processRunTask(job: Job<RunTaskJobData>): Promise<{ runId: string; status: string; decision?: unknown }> {
+function projectRunState(nextAction: NextAction): Run["state"] {
+  switch (nextAction) {
+    case "complete":
+      return "completed";
+    case "remediate":
+      return "remediation_requested";
+    case "retry":
+      return "running";
+    case "cancel":
+      return "cancelled";
+    case "escalate":
+    default:
+      return "escalated";
+  }
+}
+
+function projectEventType(nextAction: NextAction): Event["type"] {
+  switch (nextAction) {
+    case "complete":
+      return "run_completed";
+    case "remediate":
+      return "remediation_requested";
+    case "retry":
+      return "run_started";
+    case "cancel":
+      return "run_cancelled";
+    case "escalate":
+    default:
+      return "run_escalated";
+  }
+}
+
+export async function processRunTask(
+  job: Job<RunTaskJobData>,
+  runProjectionStore: RunProjectionStore
+): Promise<{ runId: string; status: string; decision?: unknown }> {
   const { runId, taskId } = job.data;
 
   console.log(`[run-task-processor] Processing job for runId=${runId}, taskId=${taskId}`);
 
-  // A1.2 queue payload is ids-only; the processor creates local placeholder
-  // contracts so the orchestrator boundary is exercised without cross-app fetches.
+  // A1.3: Queue payload is ids-only; processor constructs ExecutionContext
+  // and calls real adapter (not GitHub-integrated yet, but real internal execution).
+
+  const pkgName = ["@acp", "adapter-copilot-pr"].join("/");
+  const mod = await import(pkgName as string);
+  const CopilotPrAdapter = (mod as any).CopilotPrAdapter as any;
+  const adapter = new CopilotPrAdapter();
+  const adapterManifest = adapter.manifest();
 
   const task: Task = {
     id: taskId,
-    objective: "A1.2 placeholder task",
+    objective: "A1.3 adapter execution task",
     targetRepository: { owner: "test", name: "test-repo" },
-    workerAdapterId: "copilot-pr",
+    workerAdapterId: adapterManifest.id,
     policyProfile: "default-review-policy",
     evidenceRequirements: [],
     constraints: [],
@@ -28,7 +75,7 @@ export async function processRunTask(job: Job<RunTaskJobData>): Promise<{ runId:
   let run: Run = {
     id: runId,
     taskId,
-    adapterId: "copilot-pr",
+    adapterId: adapterManifest.id,
     state: "queued",
     currentAttempt: 0,
     createdAt: now,
@@ -36,28 +83,74 @@ export async function processRunTask(job: Job<RunTaskJobData>): Promise<{ runId:
     metadata: {}
   };
 
-  // Transition: queued -> submitted
+  // A1.3: Transition queued -> submitted
   run.state = transitionRunState(run.state, "submitted");
   run.updatedAt = new Date().toISOString();
 
-  // Create placeholder evidence bundle (minimal)
-  const evidenceBundle: EvidenceBundle = {
+  // A1.3: Build ExecutionContext for adapter
+  const executionContext: ExecutionContext = {
+    taskId,
+    runId,
+    adapterId: adapterManifest.id,
+    repository: task.targetRepository,
+    workingDirectory: "/workspace",
+    environment: {},
+    evidenceRequirements: task.evidenceRequirements
+  };
+
+  // A1.3: Call real adapter through package boundary
+  const adapterSubmissionResult = await adapter.submitTask(executionContext);
+  const adapterStatusResult = await adapter.getStatus(adapterSubmissionResult.adapterRunId);
+  const adapterReferences = await adapter.collectReferences(adapterSubmissionResult.adapterRunId);
+
+  console.log(`[run-task-processor] Adapter submission result:`, {
+    adapterRunId: adapterSubmissionResult.adapterRunId,
+    state: adapterSubmissionResult.state,
+    isSynchronous: adapterSubmissionResult.isSynchronous
+  });
+  console.log(`[run-task-processor] Adapter status snapshot:`, {
+    state: adapterStatusResult.state,
+    summary: adapterStatusResult.summary
+  });
+
+  const adapterReference = `adapter:${adapterSubmissionResult.adapterRunId}`;
+
+  // A1.3: Store adapter result in run metadata for future reference
+  run.metadata = {
+    adapterSubmissionResult: {
+      adapterRunId: adapterSubmissionResult.adapterRunId,
+      state: adapterSubmissionResult.state,
+      externalIds: adapterSubmissionResult.externalIds,
+      initiatedAt: adapterSubmissionResult.metadata?.initiatedAt,
+      isSynchronous: adapterSubmissionResult.isSynchronous
+    },
+    adapterStatusResult,
+    adapterReferences
+  };
+
+  // A1.4: Build evidence bundle from adapter-produced outputs.
+  const evidenceBundle: EvidenceBundle = buildAdapterEvidenceBundle({
     id: `evidence-${runId}`,
     runId,
     taskId,
-    adapterId: "copilot-pr",
-    level: "minimal",
-    metadata: {},
-    diffs: [],
-    logs: [],
-    testResults: [],
-    artifacts: [],
-    references: [],
+    adapterId: adapterManifest.id,
+    repository: task.targetRepository,
     collectedAt: now,
-    completeness: { required: [], present: [], missing: [] }
+    submissionResult: adapterSubmissionResult,
+    statusResult: adapterStatusResult,
+    adapterReferences
+  });
+
+  run.metadata = {
+    ...run.metadata,
+    evidenceBundle: {
+      id: evidenceBundle.id,
+      level: evidenceBundle.level,
+      referenceCount: evidenceBundle.references.length
+    }
   };
 
-  // Create placeholder review decision
+  // A1.4: Create review decision (still placeholder; real reviewer in A1.x+)
   const reviewDecision: ReviewDecision = {
     verdict: "insufficient_evidence",
     severity: "none",
@@ -65,19 +158,19 @@ export async function processRunTask(job: Job<RunTaskJobData>): Promise<{ runId:
     summary: "Placeholder decision - real review not yet invoked",
     needsRemediation: false,
     shouldEscalate: false,
-    reasons: ["A1.2 placeholder - evidence not collected yet"],
+    reasons: ["A1.4 placeholder - real reviewer not yet invoked"],
     blockingIssues: [],
     nonBlockingIssues: [],
     recommendedActions: [],
-    evidenceReferences: []
+    evidenceReferences: [adapterReference, ...adapterReferences]
   };
 
-  // Create placeholder policy config
+  // A1.3: Create policy config
   const policy: PolicyConfig = {
     id: "placeholder-policy",
     review: {
       requireStructuredVerdict: true,
-      minEvidenceLevel: "minimal",
+      minEvidenceLevel: evidenceBundle.level,
       allowApproveWithNotes: true,
       autoApproveMaxSeverity: "none",
       blockOnSeverities: [],
@@ -86,10 +179,57 @@ export async function processRunTask(job: Job<RunTaskJobData>): Promise<{ runId:
     actions: {}
   };
 
-  // Call orchestrator
+  // Call orchestrator with adapter-informed contracts
   const decision = orchestrateRun(task, run, evidenceBundle, reviewDecision, policy);
 
   console.log(`[run-task-processor] Orchestrator decision:`, decision.nextAction);
+
+  const projectedState = projectRunState(decision.nextAction);
+  const workerSummary = `Adapter ${adapterManifest.id} produced ${adapterSubmissionResult.state} and orchestrator chose ${decision.nextAction}.`;
+
+  const projectedRun: Run = {
+    ...run,
+    state: projectedState,
+    updatedAt: new Date().toISOString(),
+    metadata: {
+      ...run.metadata,
+      workerOutcome: {
+        nextAction: decision.nextAction,
+        projectedState,
+        workerSummary,
+        evidenceBundleId: evidenceBundle.id,
+        evidenceLevel: evidenceBundle.level,
+        adapterRunId: adapterSubmissionResult.adapterRunId
+      }
+    }
+  };
+
+  const syncedEvent: Event = {
+    id: `event-${runId}-${decision.nextAction}`,
+    runId,
+    taskId,
+    type: projectEventType(decision.nextAction),
+    occurredAt: new Date().toISOString(),
+    source: "worker",
+    payload: {
+      adapterRunId: adapterSubmissionResult.adapterRunId,
+      evidenceBundleId: evidenceBundle.id,
+      nextAction: decision.nextAction,
+      projectedState,
+      workerSummary
+    }
+  };
+
+  await runProjectionStore.save({
+    run: projectedRun,
+    adapterRunId: adapterSubmissionResult.adapterRunId,
+    evidenceBundleId: evidenceBundle.id,
+    evidenceLevel: evidenceBundle.level,
+    nextAction: decision.nextAction,
+    workerSummary,
+    events: [syncedEvent],
+    updatedAt: projectedRun.updatedAt
+  });
 
   return {
     runId,

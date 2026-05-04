@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { TaskSchema, type Task, type Run } from "@acp/contracts";
+import { TaskSchema, type Event, type Task, type Run } from "@acp/contracts";
 import { createRunTaskQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { DependencyContainer } from "../server/dependency-container";
 
@@ -35,6 +35,41 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
 
     // Save run
     dependencies.runRepository.save(run);
+
+    const baseOccurredAt = new Date().toISOString();
+    const intakeEvents: Event[] = [
+      {
+        id: `event-${run.id}-task-created`,
+        runId: run.id,
+        taskId: task.id,
+        type: "task_created",
+        occurredAt: baseOccurredAt,
+        source: "control-plane",
+        payload: { taskId: task.id }
+      },
+      {
+        id: `event-${run.id}-task-validated`,
+        runId: run.id,
+        taskId: task.id,
+        type: "task_validated",
+        occurredAt: baseOccurredAt,
+        source: "control-plane",
+        payload: { runId: run.id }
+      },
+      {
+        id: `event-${run.id}-run-queued`,
+        runId: run.id,
+        taskId: task.id,
+        type: "run_queued",
+        occurredAt: baseOccurredAt,
+        source: "control-plane",
+        payload: { runId: run.id, adapterId: task.workerAdapterId }
+      }
+    ];
+
+    for (const event of intakeEvents) {
+      dependencies.eventRepository.append(event);
+    }
 
     // Enqueue job to worker
     const runTaskQueue = createRunTaskQueue(dependencies.redis);
