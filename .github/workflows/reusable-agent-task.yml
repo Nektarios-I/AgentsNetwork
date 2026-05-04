@@ -1,0 +1,27 @@
+name: reusable-agent-task
+
+on:
+  workflow_call:
+    inputs:
+      adapterId:
+        required: true
+        type: string
+      taskId:
+        required: true
+        type: string
+    secrets:
+      ACP_GITHUB_TOKEN:
+        required: false
+
+jobs:
+  run-task:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Execute task
+        run: |
+          echo "Reusable agent task"
+          echo "Adapter: ${{ inputs.adapterId }}"
+          echo "Task: ${{ inputs.taskId }}"

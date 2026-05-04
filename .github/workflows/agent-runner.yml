@@ -1,0 +1,26 @@
+name: agent-runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      adapterId:
+        description: "Adapter id to run"
+        required: true
+        type: string
+      taskId:
+        description: "Task id to execute"
+        required: true
+        type: string
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Start requested adapter
+        run: |
+          echo "Adapter: ${{ inputs.adapterId }}"
+          echo "Task: ${{ inputs.taskId }}"
+          echo "Wire this to the worker entrypoint once implemented."

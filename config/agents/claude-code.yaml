@@ -1,0 +1,19 @@
+adapter:
+  id: "claude-code"
+  name: "Claude Code"
+  version: "0.1.0"
+  mode: "local_cli"
+  enabled: false
+
+execution:
+  requiresGithub: false
+  requiresNetwork: false
+  canCreatePr: false
+  canEditLocalFiles: true
+  canRunTests: true
+  canCancelRun: true
+  canResumeRun: false
+
+environment:
+  command: "claude"
+  artifactRoot: ".acp/artifacts/claude-code"

@@ -1,0 +1,24 @@
+policy:
+  id: "retry-policy"
+  description: "Defines retry/backoff behavior for queued jobs and transient failures"
+
+retry:
+  maxAttempts: 5
+  backoffStrategy:
+    type: "exponential"
+    baseDelayMs: 500
+    maxDelayMs: 60000
+  retryableErrors:
+    - "ECONNRESET"
+    - "ETIMEDOUT"
+    - "ECONNREFUSED"
+    - "TRANSIENT_NETWORK"
+  nonRetryableErrors:
+    - "VALIDATION_ERROR"
+    - "POLICY_VIOLATION"
+    - "SECURITY_VIOLATION"
+
+jobOptions:
+  defaultAttempts: 3
+  removeOnComplete: 200
+  removeOnFailAfter: 5

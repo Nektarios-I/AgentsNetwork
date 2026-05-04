@@ -1,0 +1,37 @@
+policy:
+  id: "local-dev-policy"
+  description: "Relaxed policy for local iteration and developer testing"
+
+review:
+  requireStructuredVerdict: true
+  minEvidenceLevel: "partial"
+  allowApproveWithNotes: true
+  autoApproveMaxSeverity: "medium"
+  blockOnSeverities:
+    - "high"
+    - "critical"
+  blockOnVerdicts:
+    - "reject"
+    - "escalate"
+
+confidence:
+  minimumForAutoApproval: "low"
+  minimumForRemediationDecision: "low"
+
+remediation:
+  enabled: true
+  maxCycles: 5
+  requireExplicitBlockingIssues: false
+  commentStyle: "structured"
+
+validation:
+  requireChecksSummary: false
+  requireChangeSummary: true
+  requireWorkerSummary: false
+
+actions:
+  onApprove: "complete"
+  onRequestChanges: "remediate"
+  onInsufficientEvidence: "collect_more_evidence"
+  onReject: "escalate"
+  onEscalate: "escalate"

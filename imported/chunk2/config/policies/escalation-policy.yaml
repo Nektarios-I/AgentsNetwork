@@ -1,0 +1,20 @@
+policy:
+  id: "escalation-policy"
+  description: "Rules for escalating runs to human reviewers or maintainers"
+
+escalation:
+  threshold:
+    consecutiveRemediationFailures: 2
+    maxRemediationCycles: 3
+    lowConfidenceCount: 2
+  notify:
+    via: "github"
+    role: "maintainers"
+    template: "escalation/notify-maintainers"
+  severityTrigger:
+    - "critical"
+    - "high"
+
+actions:
+  onEscalation: "human_review"
+  onRepeatedFailures: "human_review"

@@ -1,0 +1,66 @@
+app:
+  name: agent-control-plane
+  mode: development
+  selfContainment:
+    dataDir: ".acp/data"
+    artifactDir: ".acp/artifacts"
+    logDir: "logging/runs"
+    archiveLogDir: "logging/archive"
+    testOutputDir: "testing/output"
+    tempDir: ".acp/tmp"
+
+http:
+  host: "127.0.0.1"
+  port: 43120
+  requestTimeoutMs: 30000
+
+queue:
+  provider: "bullmq"
+  defaultJobOptions:
+    attempts: 1
+    removeOnComplete: 200
+    removeOnFail: 500
+    backoff:
+      type: "exponential"
+      delay: 1000
+
+review:
+  provider: "perplexity"
+  defaultModel: "sonar"
+  minEvidenceLevel: "sufficient"
+  requireStructuredVerdict: true
+
+observability:
+  logger: "pino"
+  level: "info"
+  redactPaths:
+    - "req.headers.authorization"
+    - "req.headers.cookie"
+    - "config.apiKey"
+    - "config.token"
+    - "*.apiKey"
+    - "*.token"
+    - "*.secret"
+  tracing:
+    enabled: true
+    serviceName: "agent-control-plane"
+
+persistence:
+  provider: "filesystem"
+  dataRoot: ".acp/data"
+
+testing:
+  framework: "vitest"
+  integration:
+    useTestcontainers: true
+    allowReusableContainersLocally: true
+    allowReusableContainersInCI: false
+
+adapters:
+  default: "copilot-pr"
+  enabled:
+    - "copilot-pr"
+    - "aider"
+    - "claude-code"
+    - "gemini-cli"
+    - "continue"

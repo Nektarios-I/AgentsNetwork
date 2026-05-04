@@ -1,0 +1,24 @@
+{
+  "name": "agent-control-plane",
+  "private": true,
+  "version": "0.0.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "bootstrap": "pnpm -w install",
+    "typecheck": "turbo run typecheck",
+    "lint": "echo 'no lint configured yet'",
+    "smoke": "node -e \"console.log('smoke ok')\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.39",
+    "pnpm": "^8.6.0",
+    "turbo": "^1.11.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

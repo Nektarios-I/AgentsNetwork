@@ -1,0 +1,19 @@
+adapter:
+  id: "gemini-cli"
+  name: "Gemini CLI"
+  version: "0.1.0"
+  mode: "ci_job"
+  enabled: false
+
+execution:
+  requiresGithub: true
+  requiresNetwork: true
+  canCreatePr: true
+  canEditLocalFiles: true
+  canRunTests: true
+  canCancelRun: true
+  canResumeRun: false
+
+environment:
+  command: "gemini"
+  artifactRoot: ".acp/artifacts/gemini-cli"

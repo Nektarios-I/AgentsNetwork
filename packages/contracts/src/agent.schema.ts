@@ -1,0 +1,52 @@
+import { z } from "zod";
+
+export const AdapterModeSchema = z.enum([
+  "remote_pr",
+  "local_cli",
+  "local_repo_edit",
+  "interactive_session",
+  "ci_job"
+]);
+
+export const AdapterCapabilitySchema = z.enum([
+  "can_create_pr",
+  "can_edit_local_files",
+  "can_run_tests",
+  "can_stream_logs",
+  "can_accept_followup_instructions",
+  "can_cancel_run",
+  "can_resume_run",
+  "can_collect_artifacts",
+  "can_operate_without_git",
+  "requires_network",
+  "requires_github"
+]);
+
+export const AdapterManifestSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  version: z.string().min(1),
+  mode: AdapterModeSchema,
+  capabilities: z.array(AdapterCapabilitySchema).default([]),
+  description: z.string().optional(),
+  configSchemaRef: z.string().optional()
+});
+
+export const ExecutionContextSchema = z.object({
+  taskId: z.string().min(1),
+  runId: z.string().min(1),
+  adapterId: z.string().min(1),
+  repository: z.object({
+    owner: z.string().min(1),
+    name: z.string().min(1),
+    ref: z.string().min(1).optional()
+  }),
+  workingDirectory: z.string().min(1),
+  environment: z.record(z.string(), z.string()).default({}),
+  evidenceRequirements: z.array(z.string().min(1)).default([])
+});
+
+export type AdapterMode = z.infer<typeof AdapterModeSchema>;
+export type AdapterCapability = z.infer<typeof AdapterCapabilitySchema>;
+export type AdapterManifest = z.infer<typeof AdapterManifestSchema>;
+export type ExecutionContext = z.infer<typeof ExecutionContextSchema>;

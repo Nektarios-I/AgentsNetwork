@@ -1,0 +1,12 @@
+node_modules
+.pnpm-store
+.git
+.turbo
+coverage
+test-results
+testing/output
+logging/runs
+dist
+build
+.env
+.env.local

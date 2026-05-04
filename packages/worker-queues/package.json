@@ -1,0 +1,22 @@
+{
+  "name": "@acp/worker-queues",
+  "version": "0.0.1",
+  "description": "Shared queue definitions and job payloads for worker coordination",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest"
+  },
+  "dependencies": {
+    "bullmq": "^5.7.0",
+    "ioredis": "^5.3.0"
+  },
+  "peerDependencies": {
+    "@acp/contracts": "*"
+  },
+  "devDependencies": {
+    "@acp/contracts": "workspace:*",
+    "typescript": "^5.4.0"
+  }
+}

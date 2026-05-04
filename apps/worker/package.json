@@ -1,0 +1,26 @@
+{
+  "name": "apps-worker",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node dist/main.js",
+    "dev": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "@acp/evidence": "workspace:*",
+    "@acp/orchestrator": "workspace:*",
+    "@acp/persistence": "workspace:*",
+    "@acp/policy-engine": "workspace:*",
+    "@acp/reviewer-perplexity": "workspace:*",
+    "@acp/worker-queues": "workspace:*",
+    "bullmq": "^5.76.5",
+    "ioredis": "^5.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.6.0"
+  }
+}

@@ -1,0 +1,21 @@
+adapter:
+  id: "copilot-pr"
+  name: "GitHub Copilot PR"
+  version: "0.1.0"
+  mode: "remote_pr"
+  enabled: true
+
+execution:
+  requiresGithub: true
+  requiresNetwork: true
+  canCreatePr: true
+  canAcceptFollowupInstructions: true
+  canCancelRun: true
+  canResumeRun: false
+
+environment:
+  authEnv:
+    - "ACP_GITHUB_TOKEN"
+    - "ACP_GITHUB_WEBHOOK_SECRET"
+  workspaceMode: "repository"
+  artifactRoot: ".acp/artifacts/copilot-pr"

@@ -1,0 +1,18 @@
+adapter:
+  id: "continue"
+  name: "Continue"
+  version: "0.1.0"
+  mode: "interactive_session"
+  enabled: false
+
+execution:
+  requiresGithub: false
+  requiresNetwork: false
+  canCreatePr: false
+  canEditLocalFiles: true
+  canRunTests: true
+  canCancelRun: true
+  canResumeRun: true
+
+environment:
+  artifactRoot: ".acp/artifacts/continue"

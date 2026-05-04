@@ -1,0 +1,1 @@
+{"root":["./src/claude-code.adapter.ts","./src/claude-command-builder.ts","./src/claude-output-parser.ts","./src/index.ts","./src/manifest.ts"],"version":"5.9.3"}

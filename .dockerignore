@@ -1,0 +1,16 @@
+node_modules
+dist
+build
+coverage
+.turbo
+.git
+.github
+.env
+.env.*
+!.env.example
+imported
+logging/runs
+logging/archive
+testing/output
+testing/reports
+.DS_Store

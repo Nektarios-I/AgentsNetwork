@@ -1,0 +1,32 @@
+import { z } from "zod";
+
+export const EventTypeSchema = z.enum([
+  "task_created",
+  "task_validated",
+  "run_queued",
+  "run_submitted",
+  "run_started",
+  "run_waiting_for_external_event",
+  "run_collecting_evidence",
+  "review_requested",
+  "review_completed",
+  "remediation_requested",
+  "run_approved",
+  "run_completed",
+  "run_failed",
+  "run_cancelled",
+  "run_escalated"
+]);
+
+export const EventSchema = z.object({
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  taskId: z.string().min(1),
+  type: EventTypeSchema,
+  occurredAt: z.string().datetime(),
+  source: z.string().min(1),
+  payload: z.record(z.string(), z.unknown()).default({})
+});
+
+export type EventType = z.infer<typeof EventTypeSchema>;
+export type Event = z.infer<typeof EventSchema>;
