@@ -9,6 +9,7 @@
 ## 1. Post-A1 Assessment
 
 ### What Works
+
 - ✅ **Core vertical slice:** Task intake → adapter → evidence → orchestration → run projection (end-to-end data flow)
 - ✅ **Contracts-first architecture:** Clean package boundaries with explicit types
 - ✅ **Type safety:** Full TypeScript validation across monorepo
@@ -17,6 +18,7 @@
 - ✅ **Persistence layer:** Redis integration via RunProjectionStore works
 
 ### Developer Experience Issues
+
 1. **No working local dev environment script**
    - Documentation says run 3 commands in 3 terminals but from context history shows multiple failed attempts
    - `pnpm -F apps-control-plane run dev` and `pnpm -F apps-worker run dev` have Exit Code 1 failures
@@ -101,9 +103,11 @@
 ## 3. Candidate A2 Milestone Options
 
 ### Option A: "Fix Dev Workflow" (Pragmatic)
+
 **Focus:** Make local development actually work and fast.
 
 **Scope:**
+
 - Diagnose and fix runtime failures (Redis connectivity, port conflicts, etc.)
 - Create `scripts/dev.sh` that starts entire stack in one command
 - Create `scripts/dev-cli.ts` to easily trigger tasks and inspect runs
@@ -111,6 +115,7 @@
 - Integrate structured logging into both apps
 
 **Validation:**
+
 - Developers can run `bash scripts/dev.sh` and have a working system
 - Can submit a task with `pnpm dev-cli task submit --name "test-task"`
 - Can see task status immediately
@@ -121,9 +126,11 @@
 ---
 
 ### Option B: "Observability & Debugging" (Insight-Driven)
+
 **Focus:** Make failures visible and debuggable.
 
 **Scope:**
+
 - Wire up structured logging throughout control-plane and worker
 - Add request/response tracing with correlation IDs
 - Create a simple `pnpm dev-status` command to see all runs
@@ -131,6 +138,7 @@
 - Document logging format for log aggregation
 
 **Validation:**
+
 - All logs are JSON-structured with context
 - Can trace a task through system with correlation ID
 - Errors include helpful recovery suggestions
@@ -141,15 +149,18 @@
 ---
 
 ### Option C: "End-to-End Validation" (Test-Driven)
+
 **Focus:** Prove the system actually works end-to-end.
 
 **Scope:**
+
 - Create an e2e test that spins up servers, submits a task, waits for completion
 - Add performance assertions (task should complete within X seconds)
 - Test both happy path and error paths
 - Document the test as a validation procedure
 
 **Validation:**
+
 - E2E test passes in CI and locally
 - Developers can run `pnpm test:e2e` to validate deployment
 - Catches regressions early
@@ -160,9 +171,11 @@
 ---
 
 ### Option D: "Configuration & Environment Hardening" (Ops-Driven)
+
 **Focus:** Make the system reproducible and configurable.
 
 **Scope:**
+
 - Load policy files at runtime from `config/`
 - Create `.env.example` with all required variables
 - Wire up `packages/config-loader` to initialize services
@@ -170,6 +183,7 @@
 - Document deployment model for different environments
 
 **Validation:**
+
 - System loads policy from file and uses it
 - Missing config detected early with helpful error
 - Configuration is the same across dev/test/staging
@@ -186,6 +200,7 @@
 **Combined approach leveraging Options A, B, and early C.**
 
 **Rationale:**
+
 - Option A (dev workflow) is **critical blocker**; must happen first
 - Option B (observability) **enables debugging** of Option A
 - Option C (e2e tests) **validates** that Option A+B actually work
@@ -198,9 +213,11 @@
 ## 5. Proposed A2 Sub-Milestones
 
 ### **A2.1: Dev Environment Diagnosis & Repair** (Prerequisite)
+
 **Goal:** Determine why servers fail on startup and fix blocking issues.
 
 **Scope:**
+
 - Create a diagnostic script that checks:
   - Node.js version and availability
   - pnpm availability and version
@@ -212,6 +229,7 @@
 - Update SETUP.md with actual working steps
 
 **Acceptance Criteria:**
+
 - Running `bash scripts/diagnose.sh` identifies all blockers
 - Control-plane starts with `pnpm -F apps-control-plane run dev`
 - Worker starts with `pnpm -F apps-worker run dev`
@@ -225,9 +243,11 @@
 ---
 
 ### **A2.2: Structured Logging & Observability** (Foundation)
+
 **Goal:** Add visibility into what's happening during execution.
 
 **Scope:**
+
 - Integrate `@acp/observability` logger into:
   - apps/control-plane startup and request handling
   - apps/worker job processing
@@ -236,6 +256,7 @@
 - Document logging levels and format
 
 **Acceptance Criteria:**
+
 - All startup messages are structured logs (JSON)
 - Task intake logs include taskId and runId
 - Worker processing logs include jobId and correlationId
@@ -249,9 +270,11 @@
 ---
 
 ### **A2.3: Dev Stack Startup Script** (Usability)
+
 **Goal:** Start the entire local environment with one command.
 
 **Scope:**
+
 - Create `scripts/dev.sh`:
   - Start Redis (via Docker or local redis-server)
   - Start control-plane in background with log capture
@@ -263,6 +286,7 @@
 - Document in README
 
 **Acceptance Criteria:**
+
 - Running `bash scripts/dev.sh` starts all services
 - Services are ready within 10 seconds
 - `bash scripts/dev-down.sh` stops all services without errors
@@ -276,9 +300,11 @@
 ---
 
 ### **A2.4: Task CLI Tool** (Developer Experience)
+
 **Goal:** Make it easy to submit and inspect tasks without raw HTTP calls.
 
 **Scope:**
+
 - Create `scripts/dev-cli.ts` (or refactor existing `run-local-task.ts`):
   - `pnpm dev-cli task submit [--adapter copilot-pr] [--policy default]` → enqueues and shows runId
   - `pnpm dev-cli run status <runId>` → fetches and displays run state
@@ -287,6 +313,7 @@
 - Make it work against the running local stack (HTTP client to control-plane)
 
 **Acceptance Criteria:**
+
 - `pnpm dev-cli task submit` successfully creates a task and returns runId
 - `pnpm dev-cli run status <runId>` shows run state progression
 - Task submitted with CLI actually processes (shows in worker logs)
@@ -299,9 +326,11 @@
 ---
 
 ### **A2.5: End-to-End Validation Test** (Confidence)
+
 **Goal:** Prove the system works correctly under realistic conditions.
 
 **Scope:**
+
 - Create `tests/e2e/dev-stack.e2e.ts`:
   - Spin up control-plane and worker (or assume already running)
   - Submit a task via HTTP POST
@@ -313,6 +342,7 @@
 - Document how to run e2e tests locally and in CI
 
 **Acceptance Criteria:**
+
 - E2E test passes when system is running locally
 - Test exercises the full HTTP → queue → worker → HTTP cycle
 - Test failure message clearly indicates what went wrong
@@ -325,9 +355,11 @@
 ---
 
 ### **A2.6: Documentation & Hardening** (Completion)
+
 **Goal:** Make A2 knowledge accessible and fix remaining rough edges.
 
 **Scope:**
+
 - Update README with:
   - A2 accomplishments (what's new)
   - "Quick start" section pointing to `scripts/dev.sh`
@@ -339,6 +371,7 @@
 - Do a final "clean start" test: delete node_modules, reinstall, run scripts/dev.sh
 
 **Acceptance Criteria:**
+
 - New developer can follow README and have working system in 5 minutes
 - Documentation matches actual behavior (not outdated)
 - All scripts work end-to-end from a clean workspace
@@ -354,16 +387,17 @@
 
 ### Validation After Each Sub-Milestone
 
-| Sub-Milestone | Validation Method | Success Criteria |
-|---|---|---|
-| A2.1 | Run diagnostic script | All blockers identified and fixable |
-| A2.2 | Inspect logs from running task | Logs are structured, traceable, complete |
-| A2.3 | `dev.sh` + `dev-down.sh` + `logs.sh` | Services start/stop cleanly; logs accessible |
-| A2.4 | `pnpm dev-cli` commands work | Task lifecycle visible and controllable |
-| A2.5 | `pnpm test:e2e` passes | Full cycle works reliably |
-| A2.6 | Clean-slate setup | New dev can follow docs and succeed |
+| Sub-Milestone | Validation Method                    | Success Criteria                             |
+| ------------- | ------------------------------------ | -------------------------------------------- |
+| A2.1          | Run diagnostic script                | All blockers identified and fixable          |
+| A2.2          | Inspect logs from running task       | Logs are structured, traceable, complete     |
+| A2.3          | `dev.sh` + `dev-down.sh` + `logs.sh` | Services start/stop cleanly; logs accessible |
+| A2.4          | `pnpm dev-cli` commands work         | Task lifecycle visible and controllable      |
+| A2.5          | `pnpm test:e2e` passes               | Full cycle works reliably                    |
+| A2.6          | Clean-slate setup                    | New dev can follow docs and succeed          |
 
 ### Final A2 Validation (Go/No-Go)
+
 **Success criteria for A2 complete:**
 
 1. **Local startup:** `bash scripts/dev.sh` starts everything without errors
@@ -378,7 +412,9 @@
 ## 7. What to Commit/Tag/Document Now (Before A2 Starts)
 
 ### Git Actions
+
 1. **Tag current commit:**
+
    ```bash
    git tag -a a1-complete -m "Milestone A1 complete: vertical slice with tests"
    git push origin a1-complete
@@ -390,6 +426,7 @@
    ```
 
 ### Documentation to Create
+
 1. ✅ **PROJECT_STATE_A1_COMPLETE.md** (already created)
    - What A1 delivered
    - Known limitations
@@ -407,10 +444,12 @@
    - Copy into each commit message to show progress
 
 ### Configuration to Consider
+
 - Create `.env.example` (minimal, even if empty for now)
 - Verify `config/` structure is correct for later A2.4+
 
 ### No Code Changes Yet
+
 - Do not implement A2.1 through A2.6 during this planning phase
 - Wait for user approval of this A2 plan before starting implementation
 
@@ -445,11 +484,13 @@
 ### What Happens Next
 
 **If A2 plan is approved:**
+
 - I will proceed with A2.1 (Dev Environment Diagnosis & Repair)
 - Each sub-milestone will be implemented and validated before moving to the next
 - Checkpoints at each sub-milestone for user review
 
 **If changes needed:**
+
 - I can adjust the plan based on your feedback
 - We can rescope or reorder sub-milestones
 - We can explore alternative approaches for any section

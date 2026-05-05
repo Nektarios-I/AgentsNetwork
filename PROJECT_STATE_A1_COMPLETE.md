@@ -20,15 +20,17 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 ## What A1 Includes
 
 ### 1. Task Intake & Run Management
+
 - **File:** `apps/control-plane/src/routes/tasks.route.ts`
 - **Capability:** POST `/tasks` endpoint creates a task, initializes a run, enqueues a job, and returns run ID + status
 - **Integration:** Uses shared `EventRepository` and `RunProjectionStore` for state persistence
 - **Status:** WORKING
 
 ### 2. Worker Queue & Job Processing
+
 - **Framework:** BullMQ (Node.js job queue backed by Redis)
 - **Processor:** `apps/worker/src/processors/run-task.processor.ts`
-- **Flow:** 
+- **Flow:**
   1. Pop job from queue
   2. Instantiate adapter (CopilotPrAdapter)
   3. Call `submitTask` → `getStatus` → `collectReferences`
@@ -38,6 +40,7 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 - **Status:** WORKING
 
 ### 3. Adapter Boundary Pattern
+
 - **Package:** `packages/adapter-copilot-pr`
 - **Interface:** Implements `WorkerAdapter` contract
 - **Methods:** `manifest()`, `submitTask(context)`, `getStatus(adapterRunId)`, `collectReferences(adapterRunId)`
@@ -46,6 +49,7 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 - **Status:** STUB IMPLEMENTATION, READY FOR REAL ADAPTER
 
 ### 4. Evidence Collection & Normalization
+
 - **Package:** `packages/evidence`
 - **Function:** `buildAdapterEvidenceBundle(input)` normalizes adapter outputs into internal `EvidenceBundle` contract
 - **Key Fields:** level (minimal/partial/complete), references, logs, completeness metadata
@@ -53,6 +57,7 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 - **Status:** WORKING
 
 ### 5. Policy Engine & Orchestrator
+
 - **Package:** `packages/orchestrator`
 - **Components:**
   - `evaluateReviewGate`: Blocks approval if evidence is minimal, severity is high, etc.
@@ -64,6 +69,7 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 - **Status:** WORKING
 
 ### 6. Run Projection & Persistence
+
 - **Package:** `packages/persistence`
 - **Store:** `RunProjectionStore` (Redis-backed)
 - **Purpose:** Allows control-plane to hydrate worker-produced run state without direct inter-app communication
@@ -72,6 +78,7 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 - **Status:** WORKING
 
 ### 7. Test Coverage
+
 - **Unit Tests:**
   - `packages/evidence/src/__tests__/adapter-evidence-builder.test.ts` (1 test)
   - `packages/orchestrator/src/__tests__/orchestrator.unit.test.ts` (4 tests)
@@ -87,6 +94,7 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 ## Architecture Validation
 
 ### Package Boundaries (Respected)
+
 - `@acp/contracts` — source-of-truth types (Task, Run, Event, EvidenceBundle, etc.)
 - `@acp/evidence` — evidence normalization from adapter outputs
 - `@acp/orchestrator` — policy evaluation and orchestration logic
@@ -96,6 +104,7 @@ Milestone A1 delivered the first working vertical slice of the agent-supervised 
 - `apps/worker` — job processor linked to orchestrator logic
 
 ### Known Type Resolution Workarounds
+
 1. **Dynamic adapter import:** Worker processor uses computed string imports to avoid compile-time module resolution during typecheck.
 2. **Fastify logger casting:** Control-plane casts `app.log` to `any` to avoid typing mismatch with FastifyBaseLogger.
 3. **Adapter SDK types:** Evidence builder uses `any` for adapter outputs to decouple from adapter-sdk pre-build coupling.
@@ -108,6 +117,7 @@ These workarounds are acceptable for A1 (they're narrow and localized); recommen
 ## Known Limitations & Gaps (For A2)
 
 ### Runtime & Operations
+
 - No local dev workflow script (users must start Redis, control-plane, worker separately)
 - No observability/logging visibility during local development
 - Redis setup is manual (WSL/Windows mismatch issues from earlier iterations)
@@ -115,22 +125,26 @@ These workarounds are acceptable for A1 (they're narrow and localized); recommen
 - Worker logs not persisted or easily accessible
 
 ### Adapter Integration
+
 - Adapter is stubbed; does not yet call real external services (GitHub, Copilot API, etc.)
 - No error handling for adapter timeouts or failures
 - No retry logic specific to adapter failures
 
 ### Run Status & Visibility
+
 - No dashboard or UI for run visibility
 - Limited introspection: runs are opaque after job is enqueued
 - No way to re-run a task without creating a new one
 - Events stored in memory (EventRepository is not persistent across restarts)
 
 ### Configuration & Environment
+
 - No centralized dev config script
 - Policy files exist but are not dynamically loaded at runtime
 - No environment-based configuration for local vs. staging vs. production
 
 ### Testing & Validation
+
 - Integration tests are "light" (do not start actual servers)
 - No end-to-end test that exercises full HTTP → queue → worker → HTTP response cycle
 - No load or stress testing
@@ -140,12 +154,14 @@ These workarounds are acceptable for A1 (they're narrow and localized); recommen
 ## How to Continue from A1
 
 ### For A2 Planning
+
 1. Read this file and [PROJECT_STATE_HANDOFF_ENV.md](PROJECT_STATE_HANDOFF_ENV.md) for environment setup details.
 2. Review [docs/architecture.md](docs/architecture.md) for high-level design.
 3. Inspect `apps/control-plane/src/routes/tasks.route.ts` and `apps/worker/src/processors/run-task.processor.ts` to understand the current data flow.
 4. Check [packages/adapter-copilot-pr/src/copilot-pr.adapter.ts](packages/adapter-copilot-pr/src/copilot-pr.adapter.ts) to see the stub adapter pattern.
 
 ### For A2 Implementation
+
 1. Ensure `pnpm -w install` and `pnpm -w run typecheck` pass before starting.
 2. Run `pnpm test` to verify all A1 tests still pass.
 3. Proposed A2 focus: **operational usability** (dev scripts, observability, end-to-end testing, local workflow hardening).
@@ -155,16 +171,16 @@ These workarounds are acceptable for A1 (they're narrow and localized); recommen
 
 ## Key Files & Responsibilities
 
-| File | Package | Purpose | Status |
-|------|---------|---------|--------|
-| `apps/control-plane/src/routes/tasks.route.ts` | control-plane | Task intake | ✅ Working |
-| `apps/control-plane/src/routes/runs.route.ts` | control-plane | Run retrieval | ✅ Working |
-| `apps/worker/src/processors/run-task.processor.ts` | worker | Job processing + orchestration | ✅ Working |
-| `packages/adapter-copilot-pr/src/copilot-pr.adapter.ts` | adapter-copilot-pr | Adapter stub | ✅ Stub ready |
-| `packages/evidence/src/adapter-evidence-builder.ts` | evidence | Evidence normalization | ✅ Working |
-| `packages/orchestrator/src/orchestrator.ts` | orchestrator | Orchestration logic | ✅ Working |
-| `packages/persistence/src/run-projection-store.ts` | persistence | Run state storage | ✅ Working |
-| `packages/contracts/src/index.ts` | contracts | Type definitions | ✅ Stable |
+| File                                                    | Package            | Purpose                        | Status        |
+| ------------------------------------------------------- | ------------------ | ------------------------------ | ------------- |
+| `apps/control-plane/src/routes/tasks.route.ts`          | control-plane      | Task intake                    | ✅ Working    |
+| `apps/control-plane/src/routes/runs.route.ts`           | control-plane      | Run retrieval                  | ✅ Working    |
+| `apps/worker/src/processors/run-task.processor.ts`      | worker             | Job processing + orchestration | ✅ Working    |
+| `packages/adapter-copilot-pr/src/copilot-pr.adapter.ts` | adapter-copilot-pr | Adapter stub                   | ✅ Stub ready |
+| `packages/evidence/src/adapter-evidence-builder.ts`     | evidence           | Evidence normalization         | ✅ Working    |
+| `packages/orchestrator/src/orchestrator.ts`             | orchestrator       | Orchestration logic            | ✅ Working    |
+| `packages/persistence/src/run-projection-store.ts`      | persistence        | Run state storage              | ✅ Working    |
+| `packages/contracts/src/index.ts`                       | contracts          | Type definitions               | ✅ Stable     |
 
 ---
 
@@ -184,12 +200,14 @@ All A1 slice tests passing. Placeholders for aider-flow and local-sandbox-run sk
 ## Next Steps for A2
 
 A2 should focus on **operational usability** without expanding scope:
+
 - Local dev workflow (start/stop scripts)
 - Observability and logging for developers
 - End-to-end HTTP → queue → worker validation
 - Hardening assumptions from A1 before integrating real adapters
 
 Do not yet implement:
+
 - Real GitHub integration (reserved for later milestone)
 - Production deployment (focus on local dev first)
 - Multiple adapters (validate single-adapter workflow first)
