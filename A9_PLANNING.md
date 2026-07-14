@@ -54,8 +54,8 @@ Payload example:
 
 ---
 
-## Next (A10+)
+## Next (A11+)
 
-- Prometheus Operator ServiceMonitor
 - Full OpenTelemetry SDK instrumentation in apps
-- Container images + Helm chart
+- Helm values for external Redis / managed secrets
+- Image signing and release automation

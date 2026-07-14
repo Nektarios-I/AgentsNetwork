@@ -1,0 +1,38 @@
+namespace: agent-control-plane
+
+imagePullPolicy: IfNotPresent
+
+images:
+  controlPlane: acp/control-plane:latest
+  worker: acp/worker:latest
+  redis: redis:7-alpine
+
+replicaCount:
+  controlPlane: 1
+  worker: 1
+
+ingress:
+  enabled: true
+  host: acp.local
+
+serviceMonitor:
+  enabled: false
+
+redis:
+  enabled: true
+  storage: 1Gi
+
+config:
+  logFormat: json
+  adapterPollIntervalMs: "5000"
+  adapterPollMaxAttempts: "120"
+  metricsPort: "9100"
+
+secrets:
+  # Set existingSecretName to use a pre-created secret instead of chart-managed placeholders.
+  existingSecretName: ""
+  githubToken: ""
+  perplexityApiKey: ""
+  cursorApiKey: ""
+  githubWebhookSecret: ""
+  cursorWebhookSecret: ""

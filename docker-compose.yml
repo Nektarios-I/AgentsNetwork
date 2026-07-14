@@ -30,6 +30,48 @@ services:
     networks:
       - acp-network
 
+  control-plane:
+    build:
+      context: .
+      target: control-plane
+    image: acp/control-plane:latest
+    container_name: acp-control-plane
+    profiles: ["full"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      ACP_REDIS_URL: redis://redis:6379
+      ACP_HTTP_HOST: 0.0.0.0
+      ACP_HTTP_PORT: "3000"
+      ACP_LOG_FORMAT: json
+      ACP_CONFIG_PATH: /app/config/app.config.yaml
+    networks:
+      - acp-network
+
+  worker:
+    build:
+      context: .
+      target: worker
+    image: acp/worker:latest
+    container_name: acp-worker
+    profiles: ["full"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "9100:9100"
+    environment:
+      ACP_REDIS_URL: redis://redis:6379
+      ACP_LOG_FORMAT: json
+      ACP_CONFIG_PATH: /app/config/app.config.yaml
+      ACP_METRICS_PORT: "9100"
+      ACP_METRICS_HOST: 0.0.0.0
+    networks:
+      - acp-network
+
 volumes:
   redis-data:
 

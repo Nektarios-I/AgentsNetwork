@@ -126,6 +126,7 @@ Full policy YAML is enforced at review gate and next-action resolution.
 - **A7:** Complete — Cursor agent adapter, see `A7_PLANNING.md`
 - **A8:** Complete — async adapter polling, see `A8_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
 - **A9:** Complete — metrics, k8s, cursor webhooks, see `A9_PLANNING.md`
+- **A10:** Complete — container images, Helm chart, see `A10_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
 
 ## Quick validation
 

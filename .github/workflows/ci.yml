@@ -51,3 +51,15 @@ jobs:
         env:
           ACP_REDIS_URL: redis://127.0.0.1:6379
         run: node scripts/resolve-pnpm.mjs run test:e2e
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build control-plane image
+        run: docker build --target control-plane -t acp/control-plane:ci .
+
+      - name: Build worker image
+        run: docker build --target worker -t acp/worker:ci .

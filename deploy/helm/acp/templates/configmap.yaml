@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: acp-config
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+data:
+  ACP_HTTP_HOST: "0.0.0.0"
+  ACP_HTTP_PORT: "3000"
+  ACP_REDIS_URL: "redis://acp-redis:6379"
+  ACP_LOG_FORMAT: {{ .Values.config.logFormat | quote }}
+  ACP_CONFIG_PATH: "/app/config/app.config.yaml"
+  ACP_ADAPTER_POLL_INTERVAL_MS: {{ .Values.config.adapterPollIntervalMs | quote }}
+  ACP_ADAPTER_POLL_MAX_ATTEMPTS: {{ .Values.config.adapterPollMaxAttempts | quote }}
+  ACP_METRICS_PORT: {{ .Values.config.metricsPort | quote }}
+  ACP_METRICS_HOST: "0.0.0.0"

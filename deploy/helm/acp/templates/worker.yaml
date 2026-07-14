@@ -1,0 +1,56 @@
+{{- $secretName := default "acp-secrets" .Values.secrets.existingSecretName }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acp-worker
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app: acp-worker
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.replicaCount.worker }}
+  selector:
+    matchLabels:
+      app: acp-worker
+  template:
+    metadata:
+      labels:
+        app: acp-worker
+        {{- include "acp.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      containers:
+        - name: worker
+          image: {{ .Values.images.worker | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - containerPort: {{ .Values.config.metricsPort | int }}
+              name: metrics
+          envFrom:
+            - configMapRef:
+                name: acp-config
+            - secretRef:
+                name: {{ $secretName }}
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: {{ .Values.config.metricsPort | int }}
+            initialDelaySeconds: 5
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: acp-worker-metrics
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app: acp-worker
+spec:
+  selector:
+    app: acp-worker
+  ports:
+    - port: {{ .Values.config.metricsPort | int }}
+      targetPort: {{ .Values.config.metricsPort | int }}
+      name: metrics

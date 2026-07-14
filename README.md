@@ -39,7 +39,14 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A10+ — container images, Helm chart, full OTEL SDK instrumentation.
+**Next:** A11+ — full OTEL SDK instrumentation, external Redis Helm values, release automation.
+
+| A10 deliverable | What you get |
+|----------------|--------------|
+| Container images | Multi-target `Dockerfile` + `build-images.mjs` |
+| Compose full stack | `docker compose --profile full up` |
+| Helm chart | `deploy/helm/acp/` with optional ServiceMonitor |
+| Kustomize | `kubectl apply -k deploy/kubernetes/` |
 
 | A9 deliverable | What you get |
 |----------------|--------------|

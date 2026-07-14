@@ -20,7 +20,8 @@
     "test:e2e": "vitest run tests/e2e",
     "typecheck": "turbo run typecheck",
     "lint": "echo 'no lint configured yet'",
-    "smoke": "node -e \"console.log('smoke ok')\""
+    "smoke": "node -e \"console.log('smoke ok')\"",
+    "build:images": "node scripts/build-images.mjs"
   },
   "devDependencies": {
     "vitest": "^4.1.5",

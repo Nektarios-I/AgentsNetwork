@@ -89,7 +89,46 @@ kubectl apply -f deploy/kubernetes/control-plane.yaml
 kubectl apply -f deploy/kubernetes/worker.yaml
 ```
 
-Build/push `acp/control-plane:latest` and `acp/worker:latest` images before deploy.
+Or apply the full stack (including ServiceMonitor) with kustomize:
+
+```bash
+kubectl apply -k deploy/kubernetes/
+```
+
+Build/push `acp/control-plane:latest` and `acp/worker:latest` images before deploy (see **Container images** below).
+
+## Container images (A10)
+
+```bash
+node scripts/build-images.mjs
+# or: pnpm run build:images
+```
+
+Multi-target `Dockerfile` builds both services from the monorepo workspace.
+
+### Docker Compose full stack
+
+```bash
+docker compose --profile full up --build
+```
+
+Runs Redis + control-plane (port 3000) + worker metrics (port 9100).
+
+### Helm
+
+```bash
+helm upgrade --install acp deploy/helm/acp \
+  --set images.controlPlane=<registry>/acp-control-plane:<tag> \
+  --set images.worker=<registry>/acp-worker:<tag> \
+  --set serviceMonitor.enabled=true
+```
+
+Use `secrets.existingSecretName` when secrets are managed outside the chart.
+
+## Prometheus Operator (A10)
+
+`deploy/kubernetes/servicemonitor.yaml` scrapes `/metrics` on control-plane and worker.
+Requires Prometheus Operator CRDs. Enable via Helm with `serviceMonitor.enabled=true`.
 
 ## Optional OpenTelemetry collector
 

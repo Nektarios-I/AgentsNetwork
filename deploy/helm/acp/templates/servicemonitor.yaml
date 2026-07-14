@@ -1,0 +1,41 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: acp-control-plane
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ include "acp.namespace" . }}
+  selector:
+    matchLabels:
+      app: acp-control-plane
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: acp-worker
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ include "acp.namespace" . }}
+  selector:
+    matchLabels:
+      app: acp-worker
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+{{- end }}
