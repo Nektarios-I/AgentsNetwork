@@ -1,0 +1,120 @@
+# Development Guide
+
+Day-to-day workflow for Agent Control Plane local development.
+
+## Prerequisites
+
+- Node.js 20+ (see `.node-version`)
+- WSL Ubuntu with `redis-server` (Windows) **or** Docker for Redis
+- No global pnpm required
+
+## First-Time Setup
+
+```powershell
+node scripts/bootstrap.mjs
+```
+
+Creates `.env` from `.env.example`, installs deps, runs typecheck + tests.
+
+## Daily Workflow
+
+```powershell
+# Terminal 1 — full stack
+node scripts/dev.mjs
+
+# Terminal 2 — work with tasks
+node scripts/dev-cli.mjs task submit --objective "my task"
+node scripts/dev-cli.mjs run follow <runId>
+
+# Inspect logs
+node scripts/logs.mjs --follow
+
+# Stop
+node scripts/dev-down.mjs
+```
+
+## Environment Variables
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `ACP_REDIS_URL` | `redis://127.0.0.1:6379` | Redis connection |
+| `ACP_HTTP_HOST` | `127.0.0.1` | Control-plane bind host |
+| `ACP_HTTP_PORT` | `3000` | Control-plane port |
+| `ACP_LOG_FORMAT` | `pretty` (dev) | `pretty` or `json` |
+| `ACP_CONFIG_PATH` | `config/app.config.yaml` | App config file path |
+| `ACP_E2E_HTTP_PORT` | `3099` | E2E test isolated port |
+
+Legacy aliases: `REDIS_URL`, `PORT`, `HOST`.
+
+Copy `.env.example` → `.env` for project-scoped overrides.
+
+## Structured Logging
+
+Logs use `@acp/observability` with context fields:
+
+- `runId`, `taskId`, `jobId`, `correlationId`
+- `service` (`control-plane` or `worker`)
+- `component` (e.g. `tasks-route`, `queue-worker`)
+
+**Pretty format** (local dev):
+
+```
+2026-07-14T05:43:54.469Z [control-plane] INFO task queued {"runId":"...","taskId":"..."}
+```
+
+**JSON format** (CI / aggregation): set `ACP_LOG_FORMAT=json`.
+
+## Testing
+
+```powershell
+pnpm test          # unit + integration (no Redis required)
+pnpm test:e2e      # full stack e2e (requires Redis)
+pnpm -w run typecheck
+```
+
+E2E uses port `3099` by default to avoid conflicting with `dev.mjs` on port 3000.
+
+## Scripts Reference
+
+| Script | Description |
+|--------|-------------|
+| `scripts/bootstrap.mjs` | One-time workspace setup |
+| `scripts/dev.mjs` | Start full dev stack |
+| `scripts/dev-down.mjs` | Stop apps (`--infra` stops Docker) |
+| `scripts/dev-up.mjs` | Redis + diagnostics only |
+| `scripts/dev-cli.mjs` | Task/run CLI |
+| `scripts/logs.mjs` | View/follow captured logs |
+| `scripts/diagnose-startup.mjs` | Preflight / ready checks |
+| `scripts/e2e-stack.mjs` | E2E harness (used by vitest) |
+
+Bash wrappers: `dev.sh`, `dev-down.sh`, `logs.sh`.
+
+## Known Issues (A2)
+
+1. **Redis via WSL** — Must be running before apps start. `dev-up.mjs` auto-starts via WSL when possible.
+2. **Use `127.0.0.1` not `localhost`** — Windows IPv6 resolution can break Redis connects.
+3. **WSL Redis 6.0.x** — BullMQ warns preferring 6.2+; acceptable for local dev.
+4. **Stub pipeline ends `escalated`** — Placeholder review in worker; real reviewer is A3.
+5. **Policy YAML not fully parsed** — Config path is validated at startup; full YAML→contract mapping is A3+.
+
+## Config Loading
+
+At startup, apps call `resolveStartupConfiguration()` from `@acp/config-loader`:
+
+- Resolves environment (`ACP_*` vars)
+- Verifies `config/app.config.yaml` exists (or `ACP_CONFIG_PATH`)
+- Logs config path and presence
+
+Full policy/agent YAML normalization is not yet wired into runtime decisions.
+
+## Before A3
+
+Do not integrate real GitHub, Copilot, or Perplexity APIs until A2 is validated on your machine:
+
+```powershell
+node scripts/bootstrap.mjs
+node scripts/dev-up.mjs
+pnpm test:e2e
+node scripts/dev.mjs
+node scripts/dev-cli.mjs task submit --objective "final check"
+```

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { DependencyContainer } from "../server/dependency-container";
+import type { DependencyContainer } from "../server/dependency-container.ts";
 
 export function registerRunsRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
   app.get<{ Params: { runId: string } }>("/runs/:runId", async (request, reply) => {

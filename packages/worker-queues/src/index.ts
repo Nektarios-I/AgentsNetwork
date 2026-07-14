@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import type Redis from "ioredis";
+import type { Redis as RedisClient } from "ioredis";
 
 export interface RunTaskJobData {
   taskId: string;
@@ -11,11 +11,11 @@ export interface ReviewTaskJobData {
   evidenceBundleId: string;
 }
 
-export function createRunTaskQueue(connection: Redis): Queue<RunTaskJobData> {
+export function createRunTaskQueue(connection: RedisClient): Queue<RunTaskJobData> {
   return new Queue<RunTaskJobData>("run-task", { connection });
 }
 
-export function createReviewTaskQueue(connection: Redis): Queue<ReviewTaskJobData> {
+export function createReviewTaskQueue(connection: RedisClient): Queue<ReviewTaskJobData> {
   return new Queue<ReviewTaskJobData>("review-task", { connection });
 }
 

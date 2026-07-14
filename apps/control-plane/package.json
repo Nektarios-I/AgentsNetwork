@@ -2,14 +2,17 @@
   "name": "apps-control-plane",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "start": "node dist/main.js",
-    "dev": "tsx src/main.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "dev": "node --experimental-strip-types --experimental-specifier-resolution=node src/main.ts",
+    "typecheck": "pnpm --dir ../.. exec tsc -p apps/control-plane/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@acp/contracts": "workspace:*",
+    "@acp/config-loader": "workspace:*",
     "@acp/github-integration": "workspace:*",
+    "@acp/observability": "workspace:*",
     "@acp/persistence": "workspace:*",
     "@acp/worker-queues": "workspace:*",
     "fastify": "^4.28.0",

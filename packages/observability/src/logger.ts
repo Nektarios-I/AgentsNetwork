@@ -1,6 +1,11 @@
+export type LogLevel = "debug" | "info" | "warn" | "error";
+export type LogFormat = "json" | "pretty";
+
 export interface LogEntry {
-  level: "debug" | "info" | "warn" | "error";
+  timestamp: string;
+  level: LogLevel;
   message: string;
+  service?: string;
   context?: Record<string, unknown>;
 }
 
@@ -12,22 +17,95 @@ export interface StructuredLogger {
   error(message: string, context?: Record<string, unknown>): void;
 }
 
-export function createConsoleLogger(baseContext: Record<string, unknown> = {}): StructuredLogger {
+export interface LoggerOptions {
+  service: string;
+  format?: LogFormat;
+  baseContext?: Record<string, unknown>;
+}
+
+function resolveLogFormat(explicit?: LogFormat): LogFormat {
+  if (explicit) {
+    return explicit;
+  }
+
+  const envFormat = process.env.ACP_LOG_FORMAT;
+  if (envFormat === "pretty" || envFormat === "json") {
+    return envFormat;
+  }
+
+  return process.env.NODE_ENV === "development" ? "pretty" : "json";
+}
+
+function writeLog(
+  level: LogLevel,
+  message: string,
+  service: string,
+  baseContext: Record<string, unknown>,
+  context: Record<string, unknown> | undefined,
+  format: LogFormat
+): void {
+  const mergedContext = { ...baseContext, ...context };
+  const entry: LogEntry = {
+    timestamp: new Date().toISOString(),
+    level,
+    message,
+    service,
+    ...(Object.keys(mergedContext).length > 0 ? { context: mergedContext } : {})
+  };
+
+  const writer =
+    level === "debug"
+      ? console.debug
+      : level === "info"
+        ? console.info
+        : level === "warn"
+          ? console.warn
+          : console.error;
+
+  if (format === "pretty") {
+    const contextSuffix =
+      entry.context && Object.keys(entry.context).length > 0
+        ? ` ${JSON.stringify(entry.context)}`
+        : "";
+    writer(`${entry.timestamp} [${entry.service}] ${level.toUpperCase()} ${message}${contextSuffix}`);
+    return;
+  }
+
+  writer(JSON.stringify(entry));
+}
+
+export function createConsoleLogger(options: LoggerOptions | Record<string, unknown> = {}): StructuredLogger {
+  const normalized: LoggerOptions =
+    "service" in options && typeof options.service === "string"
+      ? (options as LoggerOptions)
+      : {
+          service: "app",
+          baseContext: options as Record<string, unknown>
+        };
+
+  const service = normalized.service;
+  const format = resolveLogFormat(normalized.format);
+  const baseContext = normalized.baseContext ?? {};
+
   return {
     child(context: Record<string, unknown>) {
-      return createConsoleLogger({ ...baseContext, ...context });
+      return createConsoleLogger({
+        service,
+        format,
+        baseContext: { ...baseContext, ...context }
+      });
     },
     debug(message: string, context?: Record<string, unknown>) {
-      console.debug(JSON.stringify({ level: "debug", message, ...baseContext, ...context }));
+      writeLog("debug", message, service, baseContext, context, format);
     },
     info(message: string, context?: Record<string, unknown>) {
-      console.info(JSON.stringify({ level: "info", message, ...baseContext, ...context }));
+      writeLog("info", message, service, baseContext, context, format);
     },
     warn(message: string, context?: Record<string, unknown>) {
-      console.warn(JSON.stringify({ level: "warn", message, ...baseContext, ...context }));
+      writeLog("warn", message, service, baseContext, context, format);
     },
     error(message: string, context?: Record<string, unknown>) {
-      console.error(JSON.stringify({ level: "error", message, ...baseContext, ...context }));
+      writeLog("error", message, service, baseContext, context, format);
     }
   };
 }

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { validatePolicyConfig } from "./config-validator";
+import { validatePolicyConfig } from "./config-validator.ts";
 
 export interface LoadedAppConfig {
   raw: string;

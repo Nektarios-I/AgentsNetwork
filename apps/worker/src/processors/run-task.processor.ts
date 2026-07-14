@@ -9,6 +9,8 @@ import type { NextAction } from "@acp/orchestrator";
 import { transitionRunState } from "@acp/orchestrator";
 import type { RunProjectionStore } from "@acp/persistence";
 import type { RunTaskJobData } from "@acp/worker-queues";
+import type { StructuredLogger } from "@acp/observability";
+import { createConsoleLogger } from "@acp/observability";
 
 function projectRunState(nextAction: NextAction): Run["state"] {
   switch (nextAction) {
@@ -44,11 +46,24 @@ function projectEventType(nextAction: NextAction): Event["type"] {
 
 export async function processRunTask(
   job: Job<RunTaskJobData>,
-  runProjectionStore: RunProjectionStore
+  runProjectionStore: RunProjectionStore,
+  logger?: StructuredLogger
 ): Promise<{ runId: string; status: string; decision?: unknown }> {
   const { runId, taskId } = job.data;
+  const log =
+    logger ??
+    createConsoleLogger({
+      service: "worker",
+      baseContext: {
+        component: "run-task-processor",
+        jobId: job.id,
+        runId,
+        taskId,
+        correlationId: runId
+      }
+    });
 
-  console.log(`[run-task-processor] Processing job for runId=${runId}, taskId=${taskId}`);
+  log.info("processing run-task job");
 
   // A1.3: Queue payload is ids-only; processor constructs ExecutionContext
   // and calls real adapter (not GitHub-integrated yet, but real internal execution).
@@ -103,12 +118,12 @@ export async function processRunTask(
   const adapterStatusResult = await adapter.getStatus(adapterSubmissionResult.adapterRunId);
   const adapterReferences = await adapter.collectReferences(adapterSubmissionResult.adapterRunId);
 
-  console.log(`[run-task-processor] Adapter submission result:`, {
+  log.info("adapter submission complete", {
     adapterRunId: adapterSubmissionResult.adapterRunId,
     state: adapterSubmissionResult.state,
     isSynchronous: adapterSubmissionResult.isSynchronous
   });
-  console.log(`[run-task-processor] Adapter status snapshot:`, {
+  log.info("adapter status snapshot", {
     state: adapterStatusResult.state,
     summary: adapterStatusResult.summary
   });
@@ -182,7 +197,7 @@ export async function processRunTask(
   // Call orchestrator with adapter-informed contracts
   const decision = orchestrateRun(task, run, evidenceBundle, reviewDecision, policy);
 
-  console.log(`[run-task-processor] Orchestrator decision:`, decision.nextAction);
+  log.info("orchestrator decision resolved", { nextAction: decision.nextAction });
 
   const projectedState = projectRunState(decision.nextAction);
   const workerSummary = `Adapter ${adapterManifest.id} produced ${adapterSubmissionResult.state} and orchestrator chose ${decision.nextAction}.`;

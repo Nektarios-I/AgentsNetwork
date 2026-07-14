@@ -15,83 +15,70 @@ See [AGENTS.md](AGENTS.md) and [.github/copilot-instructions.md](.github/copilot
 
 ## Current Setup Status
 
-### ✅ Completed
+**Last updated:** July 2026  
+**Milestone:** A2 Operational Foundation — COMPLETE (pending human sign-off)  
+**Branch:** `a2-operational-foundation`
 
-- Root monorepo configuration (pnpm workspace, Turborepo, TypeScript base config).
-- Dependency research and pinning (see [DEPENDENCIES.md](DEPENDENCIES.md)).
-- `packages/contracts` with Zod schemas (Task schema stub).
-- `apps/control-plane` scaffolding with Fastify HTTP server and health endpoints.
-- `apps/worker` scaffolding with BullMQ queue consumer.
-- Redis service configuration via `docker-compose.yml`.
-- `.gitignore`, `.env.example`, and basic project metadata files.
-- All TypeScript types verified and passing type checks.
-- All dependencies installed and locked in `pnpm-lock.yaml`.
+### ✅ Completed (A1 + A2)
 
-### 🚧 Stubbed/Incomplete
+- **A1 vertical slice:** Task submit → BullMQ worker → Copilot stub adapter → evidence → orchestrator → Redis projection
+- **Self-contained toolchain:** `node scripts/bootstrap.mjs` (no global pnpm/corepack required)
+- **Dev stack:** `dev.mjs`, `dev-down.mjs`, `logs.mjs` with captured logs under `logs/`
+- **Structured logging:** `@acp/observability` in control-plane + worker (`ACP_LOG_FORMAT`)
+- **Task CLI:** `dev-cli.mjs` — submit, status, events, follow
+- **E2E test:** `pnpm test:e2e` (isolated port 3099)
+- **Startup config:** `resolveStartupConfiguration()` validates env + `ACP_CONFIG_PATH`
+- **Windows + WSL:** Redis in WSL Ubuntu; apps on Windows via `127.0.0.1:6379`
 
-- Most contract schemas (Run, Evidence, Review, Agent, Policy, Event) — stubs only.
-- Orchestrator, adapters, reviewer, GitHub integration — structure defined but no implementation.
-- Config loading, persistence layer, observability — planned but not yet built.
-- Tests, CI/CD workflows — not yet added.
+### 🚧 Stubbed / Deferred (A3+)
+
+- **Perplexity reviewer** — placeholder review in worker processor
+- **Real GitHub/Copilot adapter** — stub adapter only
+- **GitHub webhooks** — routes exist; full event processing not wired
+- **Full YAML policy parsing** — config path validated; runtime policy mapping incomplete
+
+### Legacy scaffold notes (pre-A1)
+
+The items below were true at initial scaffold (May 2026) and are now superseded:
+
+- ~~Most contract schemas stubs only~~ → A1 contracts implemented for task/run/evidence flow
+- ~~Orchestrator/adapters not implemented~~ → orchestrator + stub adapter wired
+- ~~Config loading not built~~ → `config-loader` + startup resolution added
+- ~~Tests not added~~ → unit tests + e2e added
+
+See [PROJECT_STATE_A1_COMPLETE.md](PROJECT_STATE_A1_COMPLETE.md) and [A2_CHECKLIST.md](A2_CHECKLIST.md).
 
 ## Quick Start
 
-### 1. Prerequisites
-
-- Node.js >=18 (v25.9.0 used during scaffold).
-- pnpm >=8.6.0 (activated via Corepack).
-- Docker and Docker Compose (for local Redis).
-
-### 2. Activate pnpm (if not already active)
+**Use [SETUP.md](SETUP.md) and [DEVELOPMENT.md](DEVELOPMENT.md) as the canonical guides.**
 
 ```powershell
-corepack enable
-corepack prepare pnpm@8.6.0 --activate
-pnpm -v
+# Bootstrap (once)
+node scripts/bootstrap.mjs
+
+# Start full stack
+node scripts/dev.mjs
+
+# Submit task (separate terminal)
+node scripts/dev-cli.mjs task submit --objective "smoke test"
+
+# Stop
+node scripts/dev-down.mjs
 ```
 
-### 3. Bootstrap workspace
+### Prerequisites
+
+- Node.js 20+ (see `.node-version`)
+- WSL Ubuntu with `redis-server` **or** Docker for Redis
+- No global pnpm, corepack, or Docker required for app scripts
+
+### Redis (Windows + WSL)
 
 ```powershell
-pnpm -w install
-pnpm -w run smoke
+wsl -e bash -lc "sudo service redis-server start"
 ```
 
-Expected output: `smoke ok`
-
-### 4. Start Redis (required for worker)
-
-```powershell
-docker-compose up -d redis
-```
-
-### 5. Run control-plane HTTP server (in one terminal)
-
-```powershell
-pnpm -w -F apps-control-plane run dev
-```
-
-Expected output: `[control-plane] listening on http://127.0.0.1:3000`
-
-### 6. Run worker (in another terminal)
-
-```powershell
-pnpm -w -F apps-worker run dev
-```
-
-Expected output: `[worker] ready to process jobs from queue 'tasks'`
-
-### 7. Verify health endpoint
-
-```powershell
-curl http://localhost:3000/health
-```
-
-Expected response:
-
-```json
-{ "status": "ok", "timestamp": "2026-05-03T..." }
-```
+Use `redis://127.0.0.1:6379` — not `localhost` (Windows IPv6 issue).
 
 ## Dependency Pinning
 
@@ -198,49 +185,47 @@ This runs `tsc --noEmit` across all packages and apps, validating types without 
 
 ## Development Workflow
 
-1. **Start Redis**: `docker-compose up -d redis`
-2. **Terminal 1 (control-plane)**: `pnpm -w -F apps-control-plane run dev`
-3. **Terminal 2 (worker)**: `pnpm -w -F apps-worker run dev`
-4. **Test**: `curl http://localhost:3000/health`
-5. **Iterate**: Edit source files; both apps watch and rebuild (see tsconfig watch support).
+See [DEVELOPMENT.md](DEVELOPMENT.md). Summary:
+
+1. **Start stack:** `node scripts/dev.mjs`
+2. **Submit task:** `node scripts/dev-cli.mjs task submit --objective "..."`
+3. **Follow run:** `node scripts/dev-cli.mjs run follow <runId>`
+4. **Tail logs:** `node scripts/logs.mjs --follow`
+5. **Stop:** `node scripts/dev-down.mjs`
 
 ## What's Next
 
-### Immediate priorities (per AGENTS.md and copilot-instructions.md):
+### A3 — Real integrations (after A2 sign-off)
 
-1. **Expand contracts** — implement Run, Evidence, Review, Agent, Policy, and Event schemas.
-2. **Implement orchestrator** — add lifecycle, state-machine, task-planner, review-gate logic.
-3. **Add adapter-sdk** — define the interface and capability system for all agent adapters.
-4. **Implement Copilot PR adapter** — first real adapter, used to test orchestrator and contracts.
-5. **Add GitHub integration** — wrapper around GitHub API for issues, PRs, webhooks.
-6. **Implement Perplexity reviewer** — reviewer agent integration.
-7. **Add tests and CI/CD** — unit, integration, and end-to-end tests; GitHub Actions workflows.
+1. Wire **Perplexity reviewer** (replace placeholder in worker)
+2. Implement real **GitHub/Copilot PR adapter**
+3. Process **GitHub webhooks** into run events
+4. Dynamic adapter selection by `task.workerAdapterId`
+5. Full YAML policy/agent config normalization
 
-### Notes for new agents:
+### Notes for new agents
 
-- **Always read AGENTS.md and .github/copilot-instructions.md first** — they define working rules, contract boundaries, and validation expectations.
-- **Contracts first** — design schemas in `packages/contracts` before implementing logic.
-- **Small, reviewable changes** — prefer focused edits over large rewrites.
-- **Validate explicitly** — never claim tests passed, linting succeeded, or builds worked unless you actually ran them and observed the output.
-- **Document assumptions** — state what you believe is true and what remains uncertain.
+- Read [AGENTS.md](AGENTS.md) and [.github/copilot-instructions.md](.github/copilot-instructions.md) first
+- Contracts-first — shared shapes live in `packages/contracts`
+- Validate explicitly — run `pnpm test`, `pnpm test:e2e`, `node scripts/bootstrap.mjs`
+- Small, reviewable batches — A2 was delivered in sub-milestones A2.1–A2.6
 
 ## Local Run Results
 
-Last verified (from setup):
+Last verified (A2, July 2026):
 
-- `node -v` → v25.9.0
-- `pnpm -v` → 10.26.2
-- `pnpm -w install` → ✅ succeeded
-- `pnpm -w run smoke` → ✅ printed `smoke ok`
-
-If you encounter issues, compare your Node/pnpm versions against these and share terminal output.
+- `node scripts/bootstrap.mjs` → install + typecheck + test pass
+- `pnpm test` → 8 passed, 1 skipped
+- `pnpm test:e2e` → 1 passed (~6s, requires Redis)
+- `node scripts/dev.mjs` → health OK on :3000
+- `dev-cli task submit` → full lifecycle to terminal state
 
 ## Ports and Services
 
 | Service       | Port | Env Var     | Notes                        |
 | ------------- | ---- | ----------- | ---------------------------- |
-| Redis         | 6379 | `REDIS_URL` | Local, via docker-compose    |
-| control-plane | 3000 | `PORT`      | Fastify HTTP server          |
+| Redis         | 6379 | `REDIS_URL` or `ACP_REDIS_URL` | Local, via Docker Compose |
+| control-plane | 3000 | `PORT` or `ACP_HTTP_PORT`      | Fastify HTTP server       |
 | worker        | N/A  | N/A         | Queue consumer, no HTTP port |
 
 ## Example: Queue a Job Manually (future)
@@ -256,5 +241,5 @@ The worker will pick it up, log it, and mark it complete. Detailed job enqueue/d
 
 ---
 
-**Last updated**: May 3, 2026
-**Environment state**: Scaffolded and verified (root config, basic apps, contracts stub, dependencies locked)
+**Last updated**: July 2026  
+**Environment state**: A2 operational foundation complete — local dev stack, CLI, logging, e2e, startup config

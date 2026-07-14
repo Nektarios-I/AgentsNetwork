@@ -2,15 +2,18 @@
   "name": "apps-worker",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "start": "node dist/main.js",
-    "dev": "tsx src/main.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "dev": "node --experimental-strip-types --experimental-specifier-resolution=node src/main.ts",
+    "typecheck": "pnpm --dir ../.. exec tsc -p apps/worker/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@acp/adapter-copilot-pr": "workspace:*",
     "@acp/contracts": "workspace:*",
+    "@acp/config-loader": "workspace:*",
     "@acp/evidence": "workspace:*",
+    "@acp/observability": "workspace:*",
     "@acp/orchestrator": "workspace:*",
     "@acp/persistence": "workspace:*",
     "@acp/policy-engine": "workspace:*",

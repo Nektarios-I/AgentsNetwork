@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { verifyWebhookSignature } from "@acp/github-integration";
-import type { DependencyContainer } from "../server/dependency-container";
+import type { DependencyContainer } from "../server/dependency-container.ts";
 
 export function registerWebhooksRoutes(app: FastifyInstance, _dependencies: DependencyContainer): void {
   app.post("/webhooks/github", async (request, reply) => {

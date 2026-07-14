@@ -11,7 +11,7 @@ app:
 
 http:
   host: "127.0.0.1"
-  port: 43120
+  port: 3000
   requestTimeoutMs: 30000
 
 queue:

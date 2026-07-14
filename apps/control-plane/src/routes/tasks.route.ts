@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { TaskSchema, type Event, type Task, type Run } from "@acp/contracts";
 import { createRunTaskQueue, type RunTaskJobData } from "@acp/worker-queues";
-import type { DependencyContainer } from "../server/dependency-container";
+import type { DependencyContainer } from "../server/dependency-container.ts";
 
 function createRun(task: Task): Run {
   const now = new Date().toISOString();
@@ -20,6 +20,23 @@ function createRun(task: Task): Run {
 export function registerTasksRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
   app.post("/tasks", async (request, reply) => {
     const task = TaskSchema.parse(request.body) as Task;
+    const correlationIdHeader = request.headers["x-correlation-id"];
+    const correlationId =
+      typeof correlationIdHeader === "string" && correlationIdHeader.length > 0
+        ? correlationIdHeader
+        : `task-${Date.now()}`;
+
+    const requestLogger = dependencies.logger.child({
+      component: "tasks-route",
+      correlationId
+    });
+
+    requestLogger.info("task intake received", {
+      taskId: task.id,
+      adapterId: task.workerAdapterId,
+      policyProfile: task.policyProfile
+    });
+
     dependencies.taskRepository.save(task);
 
     // Create a Run in "created" state
@@ -75,6 +92,11 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
     const runTaskQueue = createRunTaskQueue(dependencies.redis);
     const jobData: RunTaskJobData = { taskId: task.id, runId: run.id };
     await runTaskQueue.add("run-task", jobData);
+
+    requestLogger.child({ runId: run.id, taskId: task.id }).info("task queued", {
+      adapterId: task.workerAdapterId,
+      runState: run.state
+    });
 
     reply.code(201);
     return { taskId: task.id, runId: run.id };

@@ -1,16 +1,3 @@
-import { randomUUID } from "node:crypto";
-
-const taskId = process.argv[2] ?? `task-${randomUUID()}`;
-const adapterId = process.argv[3] ?? "copilot-pr";
-
-console.log(
-  JSON.stringify(
-    {
-      taskId,
-      adapterId,
-      status: "queued"
-    },
-    null,
-    2
-  )
-);
+console.error("[run-local-task] deprecated: use `node scripts/dev-cli.mjs task submit` instead.");
+console.error("Example: node scripts/dev-cli.mjs task submit --objective \"smoke test\"");
+process.exit(1);

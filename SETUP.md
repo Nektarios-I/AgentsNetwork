@@ -1,96 +1,170 @@
 # Setup and Smoke Tests
 
-## Prerequisites
+## Self-Contained Project Environment
 
-1. Ensure Node.js LTS (recommended v20+) is installed.
-2. Enable Corepack (bundled with Node) to activate pnpm if needed:
+This repository uses a **project-local toolchain** so it does not depend on global `pnpm`, `corepack`, or Docker being installed on your machine.
+
+- **Node**: LTS v20+ recommended (see `.node-version`)
+- **pnpm**: installed into `node_modules` via root devDependency — no global install required
+- **Redis**: WSL `redis-server` (Windows) or Docker Compose (optional fallback)
+- **Config**: copy `.env.example` → `.env` (gitignored, project-scoped)
+
+### Windows + WSL (recommended on this machine)
+
+WSL Ubuntu is used as the isolated infrastructure layer for Redis. Node apps can run on Windows and connect to `redis://127.0.0.1:6379` through WSL port forwarding.
+
+## One-Command Bootstrap
 
 ```powershell
-corepack enable
-corepack prepare pnpm@8.6.0 --activate
-pnpm -v
+node scripts/bootstrap.mjs
 ```
 
-## Bootstrap Workspace
+This will:
+
+1. Create `.env` from `.env.example` if missing
+2. Install dependencies with project-local pnpm
+3. Run smoke, typecheck, and tests
+4. Run startup preflight diagnostics
+
+## Start Full Dev Stack (recommended)
+
+One command starts Redis (if needed), control-plane, and worker with log capture:
 
 ```powershell
-pnpm install
-pnpm -w run smoke
-pnpm -w run typecheck
+node scripts/dev.mjs
 ```
 
-## Verify Installation
+This will:
 
-Expected outputs:
+1. Run infrastructure checks and ensure Redis is reachable
+2. Start control-plane and worker in the background
+3. Write logs under `logs/dev-<timestamp>/`
+4. Wait for the health endpoint
+5. Keep running until you press Ctrl+C (graceful shutdown)
 
-- `pnpm -w run smoke` → `smoke ok`
-- `pnpm -w run typecheck` → `Tasks: 3 successful, 3 total`
+### Stack management
 
-## Local Run Results
+```powershell
+node scripts/dev-down.mjs          # stop apps, keep Redis running
+node scripts/dev-down.mjs --infra  # also stop Docker Compose services
+node scripts/logs.mjs              # show recent logs
+node scripts/logs.mjs --follow     # follow live logs
+```
 
-**Last verified (May 3, 2026):**
+### Task CLI
 
-- `node -v` → v25.9.0
-- `pnpm -v` → 10.26.2
-- `pnpm install` → ✅ completed, 71 packages installed
-- `pnpm -w run smoke` → ✅ `smoke ok`
-- `pnpm -w run typecheck` → ✅ all 3 packages passed
+With the dev stack running:
 
-## What's Been Scaffolded
+```powershell
+node scripts/dev-cli.mjs task submit --objective "smoke test"
+node scripts/dev-cli.mjs run status <runId>
+node scripts/dev-cli.mjs run events <runId>
+node scripts/dev-cli.mjs run follow <runId>
+```
 
-- ✅ Root monorepo config (pnpm workspace, Turborepo, TypeScript base)
-- ✅ `packages/contracts` — Zod schemas and shared types
-- ✅ `apps/control-plane` — Fastify HTTP server with health endpoint
-- ✅ `apps/worker` — BullMQ queue consumer with graceful shutdown
-- ✅ `docker-compose.yml` — Redis service for local development
-- ✅ All dependencies pinned and verified (see `DEPENDENCIES.md`)
-- ✅ TypeScript configuration fixed and validated
-- ✅ Type definitions added (@types/node)
+The CLI auto-detects the control-plane URL from the active `dev.mjs` session, or falls back to `.env` / defaults.
 
-## Next Steps
+Bash equivalents (WSL/Git Bash):
 
-1. **Start Redis** (required for worker testing):
+```bash
+bash scripts/dev.sh
+bash scripts/dev-down.sh
+bash scripts/logs.sh --follow
+```
 
-   ```powershell
-   docker-compose up -d redis
-   ```
+## Start Infrastructure Only
 
-2. **Run control-plane HTTP server** (Terminal 1):
+```powershell
+node scripts/dev-up.mjs
+```
 
-   ```powershell
-   pnpm -F apps-control-plane run dev
-   ```
+On Windows, this will try WSL `redis-server` first, then Docker Compose as a fallback.
 
-3. **Run worker** (Terminal 2):
+## Run Apps Manually
 
-   ```powershell
-   pnpm -F apps-worker run dev
-   ```
+Use separate terminals if you prefer manual control:
 
-4. **Test health endpoint**:
-   ```powershell
-   curl http://localhost:3000/health
-   ```
+```powershell
+node scripts/run-app.mjs control-plane
+node scripts/run-app.mjs worker
+```
+
+Or via npm scripts (also use project-local pnpm internally):
+
+```powershell
+node scripts/bootstrap.mjs   # once
+node scripts/dev-up.mjs      # ensure Redis
+npm run dev:control-plane
+npm run dev:worker
+```
+
+## Verify Health
+
+```powershell
+curl http://127.0.0.1:3000/health
+```
 
 Expected: `{"status":"ok","timestamp":"..."}`
 
+## Diagnostics
+
+```powershell
+node scripts/diagnose-startup.mjs -- --phase preflight
+node scripts/diagnose-startup.mjs -- --phase ready
+```
+
+Preflight checks: Node, project-local pnpm, HTTP port.  
+Ready checks: above + Redis connectivity.
+
+Docker and global pnpm are **optional** — warnings only.
+
+## End-to-End Test
+
+Requires Redis (same as the dev stack). Uses isolated port `3099` by default.
+
+```powershell
+node scripts/dev-up.mjs
+pnpm test:e2e
+```
+
+The e2e test starts its own control-plane and worker, submits a task, polls until a terminal run state, and validates recorded events.
+
+Unit/integration tests remain separate:
+
+```powershell
+pnpm test
+```
+
+## WSL-Only Workflow (alternative)
+
+Run the full stack inside WSL for Linux-native scripts:
+
+```bash
+cd /mnt/c/path/to/AgentsNetwork
+node scripts/bootstrap.mjs
+node scripts/dev-up.mjs
+node scripts/run-app.mjs control-plane   # terminal 1
+node scripts/run-app.mjs worker          # terminal 2
+```
+
 ## Documentation
 
-- **[ENVIRONMENT.md](ENVIRONMENT.md)** — Complete environment overview for new agents
-- **[DEPENDENCIES.md](DEPENDENCIES.md)** — Pinned versions and rationale
-- **[AGENTS.md](AGENTS.md)** — Operating rules and contract discipline
-- **[.github/copilot-instructions.md](.github/copilot-instructions.md)** — Repository coding expectations
+- **[ENVIRONMENT.md](ENVIRONMENT.md)** — Environment overview
+- **[AGENTS.md](AGENTS.md)** — Operating rules
+- **[A2_PLANNING.md](A2_PLANNING.md)** — Current milestone plan
 
 ## Troubleshooting
 
-If `pnpm install` fails:
+**`pnpm` not recognized globally**  
+Use `node scripts/bootstrap.mjs` — it uses `node_modules/.bin/pnpm` automatically.
 
-1. Delete `pnpm-lock.yaml`
-2. Delete `node_modules` (if access errors, close any running processes)
-3. Run `pnpm install` again
+**Redis not reachable on Windows**  
+```powershell
+wsl -e bash -lc "sudo service redis-server start"
+redis-cli ping   # inside WSL should return PONG
+```
 
-If typecheck fails:
-
-1. Ensure `@types/node` is installed: `pnpm install @types/node --save-dev`
-2. Check `tsconfig.base.json` has `"types": ["node"]`
-3. Run `pnpm -w run typecheck` again
+**Typecheck fails after partial edits**  
+```powershell
+node scripts/bootstrap.mjs
+```

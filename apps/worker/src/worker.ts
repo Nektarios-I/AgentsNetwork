@@ -1,5 +1,6 @@
 import { Worker, QueueEvents } from "bullmq";
-import Redis from "ioredis";
+import type { ConnectionOptions } from "bullmq";
+import { createRequire } from "node:module";
 import {
   createRunTaskQueue,
   createReviewTaskQueue,
@@ -8,44 +9,80 @@ import {
   syncEventsQueueName
 } from "@acp/worker-queues";
 import { RunProjectionStore } from "@acp/persistence";
-import { createSyncEventsQueue } from "./queues/sync-events.queue";
-import { processRunTask } from "./processors/run-task.processor";
-import { processReviewTask } from "./processors/review-task.processor";
-import { processSyncEventsTask } from "./processors/sync-events.processor";
+import { createConsoleLogger, type StructuredLogger } from "@acp/observability";
+import { createSyncEventsQueue } from "./queues/sync-events.queue.ts";
+import { processRunTask } from "./processors/run-task.processor.ts";
+import { processReviewTask } from "./processors/review-task.processor.ts";
+import { processSyncEventsTask } from "./processors/sync-events.processor.ts";
 
-const REDIS_URL = process.env.ACP_REDIS_URL || "redis://localhost:6379";
+const require = createRequire(import.meta.url);
+const Redis = require("ioredis") as typeof import("ioredis").default;
 
-const redis = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
-const runProjectionStore = new RunProjectionStore(redis);
+const logger = createConsoleLogger({ service: "worker" });
 
-const runTaskQueueEvents = new QueueEvents(runTaskQueueName, { connection: redis });
-const reviewTaskQueueEvents = new QueueEvents(reviewTaskQueueName, { connection: redis });
-const syncEventsQueueEvents = new QueueEvents(syncEventsQueueName, { connection: redis });
+function asBullMqConnection(redis: InstanceType<typeof Redis>): ConnectionOptions {
+  return redis as unknown as ConnectionOptions;
+}
 
-export async function startWorker() {
-  console.log("[worker] connecting to Redis at", REDIS_URL);
+async function createConnectedRedis(redisUrl: string): Promise<InstanceType<typeof Redis>> {
+  const redis = new Redis(redisUrl, {
+    connectTimeout: 3000,
+    maxRetriesPerRequest: null
+  });
 
   await redis.ping();
-  console.log("[worker] Redis connection OK");
+  return redis;
+}
+
+function createJobLogger(baseLogger: StructuredLogger, queueName: string, jobId: string | undefined, data?: {
+  runId?: string;
+  taskId?: string;
+}): StructuredLogger {
+  return baseLogger.child({
+    component: "queue-worker",
+    queue: queueName,
+    jobId,
+    runId: data?.runId,
+    taskId: data?.taskId,
+    correlationId: data?.runId ?? jobId
+  });
+}
+
+export async function startWorker(redisUrl: string): Promise<void> {
+  logger.info("connecting to Redis", { redisUrl });
+
+  const redis = await createConnectedRedis(redisUrl);
+  const bullMqConnection = asBullMqConnection(redis);
+  logger.info("Redis connection OK", { redisUrl });
+
+  const runProjectionStore = new RunProjectionStore(redis);
+
+  const runTaskQueueEvents = new QueueEvents(runTaskQueueName, { connection: bullMqConnection });
+  const reviewTaskQueueEvents = new QueueEvents(reviewTaskQueueName, { connection: bullMqConnection });
+  const syncEventsQueueEvents = new QueueEvents(syncEventsQueueName, { connection: bullMqConnection });
 
   createRunTaskQueue(redis);
   createReviewTaskQueue(redis);
   createSyncEventsQueue(redis);
 
-  const runTaskWorker = new Worker(runTaskQueueName, (job) => processRunTask(job, runProjectionStore), { connection: redis });
-  const reviewTaskWorker = new Worker(reviewTaskQueueName, processReviewTask, { connection: redis });
-  const syncEventsWorker = new Worker(syncEventsQueueName, processSyncEventsTask, { connection: redis });
+  const runTaskWorker = new Worker(
+    runTaskQueueName,
+    (job) => processRunTask(job, runProjectionStore, createJobLogger(logger, runTaskQueueName, job.id, job.data)),
+    { connection: bullMqConnection }
+  );
+  const reviewTaskWorker = new Worker(reviewTaskQueueName, processReviewTask, { connection: bullMqConnection });
+  const syncEventsWorker = new Worker(syncEventsQueueName, processSyncEventsTask, { connection: bullMqConnection });
 
   runTaskWorker.on("completed", (job) => {
-    console.log(`[worker] run-task ${job.id} completed`);
+    createJobLogger(logger, runTaskQueueName, job.id, job.data).info("run-task job completed");
   });
 
   reviewTaskWorker.on("completed", (job) => {
-    console.log(`[worker] review-task ${job.id} completed`);
+    createJobLogger(logger, reviewTaskQueueName, job.id).info("review-task job completed");
   });
 
   syncEventsWorker.on("completed", (job) => {
-    console.log(`[worker] sync-events ${job.id} completed`);
+    createJobLogger(logger, syncEventsQueueName, job.id).info("sync-events job completed");
   });
 
   for (const [name, events] of [
@@ -54,14 +91,16 @@ export async function startWorker() {
     [syncEventsQueueName, syncEventsQueueEvents]
   ] as const) {
     events.on("failed", ({ jobId, failedReason }) => {
-      console.error(`[queue-events] ${name} job ${jobId} failed: ${failedReason}`);
+      createJobLogger(logger, name, jobId).error("queue job failed", { failedReason });
     });
   }
 
-  console.log("[worker] ready to process run-task, review-task, and sync-events queues");
+  logger.info("ready to process queues", {
+    queues: [runTaskQueueName, reviewTaskQueueName, syncEventsQueueName]
+  });
 
   process.on("SIGTERM", async () => {
-    console.log("[worker] shutting down...");
+    logger.info("shutting down");
     await runTaskWorker.close();
     await reviewTaskWorker.close();
     await syncEventsWorker.close();
@@ -72,4 +111,3 @@ export async function startWorker() {
     process.exit(0);
   });
 }
-

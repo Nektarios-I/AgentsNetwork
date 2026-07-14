@@ -1,25 +1,75 @@
-import { createApp } from "./app";
-import { createDependencyContainer } from "./server/dependency-container";
-import { startHttpServer } from "./server/http-server";
+import { createApp } from "./app.ts";
+import { createDependencyContainer } from "./server/dependency-container.ts";
+import { startHttpServer } from "./server/http-server.ts";
+import { resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
+import { createConsoleLogger } from "@acp/observability";
+import { Redis } from "ioredis";
 
-const PORT = Number.parseInt(process.env.ACP_HTTP_PORT ?? "43120", 10);
-const HOST = process.env.ACP_HTTP_HOST ?? "127.0.0.1";
+const startupLogger = createConsoleLogger({ service: "control-plane", component: "startup" });
 
-async function start(): Promise<void> {
-  const dependencies = createDependencyContainer();
+function formatStartupError(error: unknown, runtime: ResolvedRuntimeEnvironment): string {
+  const message = error instanceof Error ? error.message : String(error);
 
-  // Verify Redis connectivity before starting HTTP server
-  try {
-    console.log("[control-plane] verifying Redis connection...");
-    await dependencies.redis.ping();
-    console.log("[control-plane] Redis connection OK");
-  } catch (err) {
-    console.error("[control-plane] failed to connect to Redis:", err);
-    process.exit(1);
+  if (error instanceof Error && error.message.includes("Cannot find module")) {
+    return [
+      `failed to start because a runtime dependency could not be resolved: ${message}`,
+      `check the workspace install, then rerun node scripts/bootstrap.mjs before starting the app.`,
+      `resolved runtime: redisUrl=${runtime.redisUrl}, httpHost=${runtime.httpHost}, httpPort=${runtime.httpPort}`
+    ].join("\n");
   }
 
-  const app = createApp(dependencies);
-  await startHttpServer(app, { host: HOST, port: PORT });
+  return [
+    `failed to start: ${message}`,
+    `resolved runtime: redisUrl=${runtime.redisUrl}, httpHost=${runtime.httpHost}, httpPort=${runtime.httpPort}`
+  ].join("\n");
+}
+
+async function createConnectedRedis(redisUrl: string): Promise<Redis> {
+  const redis = new Redis(redisUrl, {
+    connectTimeout: 3000,
+    maxRetriesPerRequest: 1
+  });
+
+  await redis.ping();
+  return redis;
+}
+
+async function start(): Promise<void> {
+  const startup = resolveStartupConfiguration();
+  const runtime = startup.runtime;
+
+  try {
+    startupLogger.info("startup configuration resolved", {
+      appConfigPath: startup.appConfigPath,
+      appConfigPresent: startup.appConfigPresent,
+      redisUrl: runtime.redisUrl,
+      httpHost: runtime.httpHost,
+      httpPort: runtime.httpPort
+    });
+
+    if (!startup.appConfigPresent) {
+      startupLogger.warn("app config file not found; using environment defaults only", {
+        appConfigPath: startup.appConfigPath
+      });
+    }
+
+    startupLogger.info("verifying Redis connection", { redisUrl: runtime.redisUrl });
+    const redis = await createConnectedRedis(runtime.redisUrl);
+    startupLogger.info("Redis connection OK", { redisUrl: runtime.redisUrl });
+
+    const dependencies = createDependencyContainer(redis);
+    dependencies.logger.info("initializing HTTP application");
+
+    const app = createApp(dependencies);
+    await startHttpServer(app, {
+      host: runtime.httpHost,
+      port: runtime.httpPort,
+      logger: dependencies.logger.child({ component: "http-server" })
+    });
+  } catch (error) {
+    startupLogger.error(formatStartupError(error, runtime));
+    process.exit(1);
+  }
 }
 
 void start();

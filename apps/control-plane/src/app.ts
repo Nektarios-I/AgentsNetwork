@@ -1,9 +1,9 @@
 import Fastify from "fastify";
-import { registerHealthRoutes } from "./routes/health.route";
-import { registerRunsRoutes } from "./routes/runs.route";
-import { registerTasksRoutes } from "./routes/tasks.route";
-import { registerWebhooksRoutes } from "./routes/webhooks.route";
-import type { DependencyContainer } from "./server/dependency-container";
+import { registerHealthRoutes } from "./routes/health.route.ts";
+import { registerRunsRoutes } from "./routes/runs.route.ts";
+import { registerTasksRoutes } from "./routes/tasks.route.ts";
+import { registerWebhooksRoutes } from "./routes/webhooks.route.ts";
+import type { DependencyContainer } from "./server/dependency-container.ts";
 
 export function createApp(dependencies: DependencyContainer) {
   const app = Fastify({ logger: true });

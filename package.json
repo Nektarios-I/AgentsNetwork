@@ -7,8 +7,17 @@
     "apps/*"
   ],
   "scripts": {
-    "bootstrap": "pnpm -w install",
-    "test": "vitest run",
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "diagnose:startup": "node scripts/diagnose-startup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev-cli": "node scripts/dev-cli.mjs",
+    "dev:down": "node scripts/dev-down.mjs",
+    "dev:logs": "node scripts/logs.mjs",
+    "dev:up": "node scripts/dev-up.mjs",
+    "dev:control-plane": "node scripts/run-app.mjs control-plane",
+    "dev:worker": "node scripts/run-app.mjs worker",
+    "test": "vitest run --exclude tests/e2e/**",
+    "test:e2e": "vitest run tests/e2e",
     "typecheck": "turbo run typecheck",
     "lint": "echo 'no lint configured yet'",
     "smoke": "node -e \"console.log('smoke ok')\""
@@ -18,6 +27,7 @@
     "@types/node": "^20.19.39",
     "pnpm": "^8.6.0",
     "turbo": "^1.11.0",
+    "tsx": "^4.19.4",
     "typescript": "^5.6.0"
   },
   "engines": {

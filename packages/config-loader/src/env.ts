@@ -17,3 +17,31 @@ export function readEnvironment(requiredKeys: string[]): LoadedEnvironment {
 
   return { values, missing };
 }
+
+export interface ResolvedRuntimeEnvironment {
+  redisUrl: string;
+  httpHost: string;
+  httpPort: number;
+}
+
+function parsePort(value: string, label: string): number {
+  const port = Number.parseInt(value, 10);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`[config-loader] Invalid ${label} "${value}". Expected a TCP port between 1 and 65535.`);
+  }
+
+  return port;
+}
+
+export function resolveRuntimeEnvironment(env: NodeJS.ProcessEnv = process.env): ResolvedRuntimeEnvironment {
+  const redisUrl = env.ACP_REDIS_URL ?? env.REDIS_URL ?? "redis://127.0.0.1:6379";
+  const httpHost = env.ACP_HTTP_HOST ?? env.HOST ?? "127.0.0.1";
+  const httpPort = parsePort(env.ACP_HTTP_PORT ?? env.PORT ?? "3000", "HTTP port");
+
+  return {
+    redisUrl,
+    httpHost,
+    httpPort
+  };
+}

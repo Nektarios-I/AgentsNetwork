@@ -1,8 +1,7 @@
-import Redis from "ioredis";
+import { Redis } from "ioredis";
 import { createInMemoryDatabase, EventRepository, RunRepository, TaskRepository } from "@acp/persistence";
 import { RunProjectionStore } from "@acp/persistence";
-
-const REDIS_URL = process.env.ACP_REDIS_URL || "redis://localhost:6379";
+import { createConsoleLogger, type StructuredLogger } from "@acp/observability";
 
 export interface DependencyContainer {
   database: ReturnType<typeof createInMemoryDatabase>;
@@ -11,10 +10,11 @@ export interface DependencyContainer {
   eventRepository: EventRepository;
   runProjectionStore: RunProjectionStore;
   redis: Redis;
+  logger: StructuredLogger;
 }
 
-export function createDependencyContainer(): DependencyContainer {
-  const redis = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
+export function createDependencyContainer(redis: Redis): DependencyContainer {
+  const logger = createConsoleLogger({ service: "control-plane" });
 
   return {
     database: createInMemoryDatabase("control-plane"),
@@ -22,6 +22,7 @@ export function createDependencyContainer(): DependencyContainer {
     runRepository: new RunRepository(),
     eventRepository: new EventRepository(),
     runProjectionStore: new RunProjectionStore(redis),
-    redis
+    redis,
+    logger
   };
 }
