@@ -35,7 +35,8 @@ async function main(): Promise<void> {
     if (otel.enabled) {
       startupLogger.info("OpenTelemetry tracing enabled", {
         serviceName: otel.serviceName,
-        endpoint: otel.endpoint
+        endpoint: otel.endpoint,
+        metricsEndpoint: otel.metricsEndpoint
       });
     }
 

@@ -65,8 +65,8 @@ helm upgrade --install acp deploy/helm/acp \
 
 ---
 
-## Next (A12+)
+## Next (A13+)
 
-- OTLP metrics export alongside Prometheus scrape
-- Helm subchart for bundled otel-collector
-- Image signing (cosign)
+- Log correlation (trace_id in structured logs)
+- Helm values for external OTLP endpoint
+- SBOM generation (Syft) on release

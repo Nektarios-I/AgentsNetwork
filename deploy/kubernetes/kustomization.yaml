@@ -9,3 +9,4 @@ resources:
   - worker.yaml
   - ingress.yaml
   - servicemonitor.yaml
+  - otel-collector.yaml

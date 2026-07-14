@@ -25,7 +25,10 @@ redis:
 
 otel:
   enabled: false
-  endpoint: http://otel-collector:4318
+  endpoint: http://acp-otel-collector:4318
+  collector:
+    enabled: false
+    image: otel/opentelemetry-collector-contrib:0.125.0
 
 config:
   logFormat: json

@@ -8,6 +8,7 @@ describe("A11 OpenTelemetry instrumentation", () => {
     expect(config.enabled).toBe(false);
     expect(config.serviceName).toBe("agent-control-plane");
     expect(config.endpoint).toBe("http://127.0.0.1:4318/v1/traces");
+    expect(config.metricsEndpoint).toBe("http://127.0.0.1:4318/v1/metrics");
   });
 
   it("enables OTEL when ACP_OTEL_ENABLED=true", () => {
@@ -20,6 +21,7 @@ describe("A11 OpenTelemetry instrumentation", () => {
     expect(config.enabled).toBe(true);
     expect(config.serviceName).toBe("acp-worker");
     expect(config.endpoint).toBe("http://collector:4318/v1/traces");
+    expect(config.metricsEndpoint).toBe("http://collector:4318/v1/metrics");
   });
 
   it("normalizes OTLP trace endpoint paths", () => {
@@ -37,7 +39,8 @@ describe("A11 OpenTelemetry instrumentation", () => {
     initializeOpenTelemetry({
       enabled: false,
       serviceName: "noop",
-      endpoint: "http://127.0.0.1:4318/v1/traces"
+      endpoint: "http://127.0.0.1:4318/v1/traces",
+      metricsEndpoint: "http://127.0.0.1:4318/v1/metrics"
     });
     expect(isOtelEnabled()).toBe(false);
   });

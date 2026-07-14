@@ -4,11 +4,18 @@ import { Resource } from "@opentelemetry/resources";
 import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { getProcessMetrics } from "./process-metrics.ts";
+import {
+  initializeOtelMetrics,
+  installOtelMetricsBridge,
+  shutdownOtelMetrics
+} from "./otel-metrics.ts";
 
 export interface OpenTelemetryOptions {
   enabled: boolean;
   serviceName: string;
   endpoint: string;
+  metricsEndpoint: string;
 }
 
 let tracerProvider: NodeTracerProvider | null = null;
@@ -33,9 +40,18 @@ export function initializeOpenTelemetry(config: OpenTelemetryOptions): void {
   tracerProvider.addSpanProcessor(new BatchSpanProcessor(exporter));
   tracerProvider.register();
   activeTracer = trace.getTracer("acp");
+
+  initializeOtelMetrics({
+    enabled: true,
+    serviceName: config.serviceName,
+    metricsEndpoint: config.metricsEndpoint
+  });
+  installOtelMetricsBridge(getProcessMetrics());
 }
 
 export async function shutdownOpenTelemetry(): Promise<void> {
+  await shutdownOtelMetrics();
+
   if (!tracerProvider) {
     return;
   }

@@ -6,3 +6,4 @@ export * from "./prometheus.ts";
 export * from "./telemetry.ts";
 export * from "./tracing.ts";
 export * from "./otel.ts";
+export * from "./otel-metrics.ts";

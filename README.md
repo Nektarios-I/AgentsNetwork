@@ -39,7 +39,13 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A12+ — OTLP metrics export, bundled otel-collector Helm subchart, cosign signing.
+**Next:** A13+ — log/trace correlation, external OTLP Helm values, SBOM on release.
+
+| A12 deliverable | What you get |
+|----------------|--------------|
+| OTLP metrics | Counters exported alongside Prometheus scrape |
+| OTEL collector | K8s + Helm bundled collector manifests |
+| Cosign | Keyless signing on GHCR release tags |
 
 | A11 deliverable | What you get |
 |----------------|--------------|

@@ -128,6 +128,7 @@ Full policy YAML is enforced at review gate and next-action resolution.
 - **A9:** Complete — metrics, k8s, cursor webhooks, see `A9_PLANNING.md`
 - **A10:** Complete — container images, Helm chart, see `A10_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
 - **A11:** Complete — OTEL tracing, external Redis Helm, GHCR release — see `A11_PLANNING.md`
+- **A12:** Complete — OTLP metrics, otel-collector, cosign — see `A12_PLANNING.md`
 
 ## Quick validation
 

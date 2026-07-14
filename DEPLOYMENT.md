@@ -149,11 +149,27 @@ With the full container stack:
 ACP_OTEL_ENABLED=true docker compose --profile observability --profile full up --build
 ```
 
-Spans cover HTTP requests (control-plane) and BullMQ jobs (worker). The local collector uses a `debug` exporter — replace with your OTLP backend for production.
+Spans cover HTTP requests (control-plane) and BullMQ jobs (worker). In-memory counters also export over OTLP metrics when OTEL is enabled (A12). The local collector uses a `debug` exporter — replace with your OTLP backend for production.
 
-## Image release (A11)
+### Bundled otel-collector (A12)
 
-Push a `v*` tag to publish images to GHCR via `.github/workflows/release-images.yml`.
+Kubernetes:
+
+```bash
+kubectl apply -f deploy/kubernetes/otel-collector.yaml
+```
+
+Helm:
+
+```bash
+helm upgrade --install acp deploy/helm/acp \
+  --set otel.collector.enabled=true \
+  --set otel.enabled=true
+```
+
+## Image release (A11–A12)
+
+Push a `v*` tag to publish and **cosign-sign** images to GHCR via `.github/workflows/release-images.yml`.
 
 ## Recommended next production steps
 

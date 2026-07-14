@@ -14,4 +14,4 @@ data:
   ACP_METRICS_PORT: "9100"
   ACP_METRICS_HOST: "0.0.0.0"
   ACP_OTEL_ENABLED: "false"
-  ACP_OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+  ACP_OTEL_EXPORTER_OTLP_ENDPOINT: "http://acp-otel-collector:4318"

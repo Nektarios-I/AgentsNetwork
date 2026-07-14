@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
 
 jobs:
   publish:
@@ -30,6 +31,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push image
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -38,3 +40,11 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}/acp-${{ matrix.target }}:${{ github.ref_name }}
             ghcr.io/${{ github.repository }}/acp-${{ matrix.target }}:latest
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image with cosign
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/${{ github.repository }}/acp-${{ matrix.target }}@${DIGEST}"
