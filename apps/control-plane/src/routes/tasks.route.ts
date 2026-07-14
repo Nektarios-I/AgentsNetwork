@@ -93,6 +93,17 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
     const jobData: RunTaskJobData = { taskId: task.id, runId: run.id, task };
     await runTaskQueue.add("run-task", jobData);
 
+    await dependencies.runProjectionStore.save({
+      run,
+      adapterRunId: "",
+      evidenceBundleId: "",
+      evidenceLevel: "minimal",
+      nextAction: "retry",
+      workerSummary: "Run queued by control-plane.",
+      events: intakeEvents,
+      updatedAt: run.updatedAt
+    });
+
     requestLogger.child({ runId: run.id, taskId: task.id }).info("task queued", {
       adapterId: task.workerAdapterId,
       runState: run.state

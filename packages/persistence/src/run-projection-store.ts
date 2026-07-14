@@ -22,7 +22,11 @@ export interface RunProjection {
 }
 
 export class RunProjectionStore {
-  constructor(private readonly redis: Redis) {}
+  private readonly redis: Redis;
+
+  constructor(redis: Redis) {
+    this.redis = redis;
+  }
 
   async save(projection: RunProjection): Promise<void> {
     await this.redis.set(this.key(projection.run.id), JSON.stringify(projection));

@@ -90,13 +90,13 @@ E2E uses port `3099` by default to avoid conflicting with `dev.mjs` on port 3000
 
 Bash wrappers: `dev.sh`, `dev-down.sh`, `logs.sh`.
 
-## Known Issues (A2)
+## Known Issues
 
 1. **Redis via WSL** — Must be running before apps start. `dev-up.mjs` auto-starts via WSL when possible.
 2. **Use `127.0.0.1` not `localhost`** — Windows IPv6 resolution can break Redis connects.
 3. **WSL Redis 6.0.x** — BullMQ warns preferring 6.2+; acceptable for local dev.
-4. **Stub pipeline ends `escalated`** — Placeholder review in worker; real reviewer is A3.
-5. **Policy YAML not fully parsed** — Config path is validated at startup; full YAML→contract mapping is A3+.
+4. **`review-task` queue** — Registered but unused; review runs inline in `run-task` processor.
+5. **Scaffold adapters** — `claude-code`, `gemini-cli`, `continue`, `aider` are registered stubs without live backends.
 
 ## Config Loading
 
@@ -116,11 +116,14 @@ Integration credentials use **automatic stub/live switching**:
 
 When you are ready to configure secrets, ask the agent for exact values — it will use **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)**.
 
-Full policy/agent YAML normalization is not yet wired into runtime decisions.
+Full policy YAML is enforced at review gate and next-action resolution.
 
-## Before A3
+## Milestone status
 
-Do not integrate real GitHub, Copilot, or Perplexity APIs until A2 is validated on your machine:
+- **A2–A5:** Complete — see `PROJECT_STATE_A5_COMPLETE.md`
+- **A6:** In progress — compatibility hardening, see `A6_PLANNING.md`
+
+## Quick validation
 
 ```powershell
 node scripts/bootstrap.mjs

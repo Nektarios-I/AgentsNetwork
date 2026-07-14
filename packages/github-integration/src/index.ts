@@ -1,5 +1,6 @@
 export * from "./checks-client.ts";
 export * from "./create-github-client.ts";
+export * from "./github-app-auth.ts";
 export * from "./github-client.ts";
 export * from "./github-webhook-events.ts";
 export * from "./github-webhook-mapper.ts";

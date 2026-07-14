@@ -11,7 +11,7 @@ import {
   syncEventsQueueName,
   remediationQueueName
 } from "@acp/worker-queues";
-import { RunProjectionStore } from "@acp/persistence";
+import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
 import { createConsoleLogger, type StructuredLogger } from "@acp/observability";
 import { processRunTask } from "./processors/run-task.processor.ts";
 import { processReviewTask } from "./processors/review-task.processor.ts";
@@ -59,6 +59,7 @@ export async function startWorker(redisUrl: string): Promise<void> {
   logger.info("Redis connection OK", { redisUrl });
 
   const runProjectionStore = new RunProjectionStore(redis);
+  const adapterRunRecordStore = new AdapterRunRecordStore(redis);
 
   const runTaskQueueEvents = new QueueEvents(runTaskQueueName, { connection: bullMqConnection });
   const reviewTaskQueueEvents = new QueueEvents(reviewTaskQueueName, { connection: bullMqConnection });
@@ -72,14 +73,19 @@ export async function startWorker(redisUrl: string): Promise<void> {
 
   const runTaskWorker = new Worker(
     runTaskQueueName,
-    (job) => processRunTask(job, runProjectionStore, redis, createJobLogger(logger, runTaskQueueName, job.id, job.data)),
+    (job) => processRunTask(job, runProjectionStore, adapterRunRecordStore, redis, createJobLogger(logger, runTaskQueueName, job.id, job.data)),
     { connection: bullMqConnection }
   );
   const reviewTaskWorker = new Worker(reviewTaskQueueName, processReviewTask, { connection: bullMqConnection });
   const syncEventsWorker = new Worker(
     syncEventsQueueName,
     (job) =>
-      processSyncEventsTask(job, runProjectionStore, createJobLogger(logger, syncEventsQueueName, job.id, job.data)),
+      processSyncEventsTask(
+        job,
+        runProjectionStore,
+        adapterRunRecordStore,
+        createJobLogger(logger, syncEventsQueueName, job.id, job.data)
+      ),
     { connection: bullMqConnection }
   );
   const remediationWorker = new Worker(
@@ -88,6 +94,7 @@ export async function startWorker(redisUrl: string): Promise<void> {
       processRemediationTask(
         job,
         runProjectionStore,
+        adapterRunRecordStore,
         redis,
         createJobLogger(logger, remediationQueueName, job.id, job.data)
       ),

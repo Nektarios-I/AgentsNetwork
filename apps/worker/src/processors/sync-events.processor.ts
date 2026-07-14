@@ -1,13 +1,14 @@
 import type { Job } from "bullmq";
 import type { SyncEventsJobData } from "@acp/worker-queues";
 import { applyGitHubWebhookToProjection } from "@acp/github-integration";
-import type { RunProjectionStore } from "@acp/persistence";
+import type { AdapterRunRecordStore, RunProjectionStore } from "@acp/persistence";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger } from "@acp/observability";
 
 export async function processSyncEventsTask(
   job: Job<SyncEventsJobData>,
   runProjectionStore: RunProjectionStore,
+  adapterRunRecordStore: AdapterRunRecordStore,
   logger?: StructuredLogger
 ): Promise<{ runId: string; source: string; status: string; eventType?: string }> {
   const log =
@@ -47,11 +48,19 @@ export async function processSyncEventsTask(
 
   await runProjectionStore.save(updated);
 
+  const pullRequestNumber = (updated.run.metadata as { githubPullRequest?: { number?: number } }).githubPullRequest?.number;
+  if (pullRequestNumber && projection.adapterRunId) {
+    await adapterRunRecordStore.patch(projection.adapterRunId, {
+      adapterRunId: projection.adapterRunId,
+      prNumber: pullRequestNumber
+    });
+  }
+
   log.info("github webhook applied to run projection", {
     runId,
     eventType,
     action,
-    pullRequestNumber: (updated.run.metadata as { githubPullRequest?: { number?: number } }).githubPullRequest?.number
+    pullRequestNumber
   });
 
   return { runId, source, status: "applied", eventType };

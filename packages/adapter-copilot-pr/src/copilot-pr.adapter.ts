@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentAdapter, AdapterHealthResult, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
+import type { AdapterFollowupContext, AgentAdapter, AdapterHealthResult, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
 import type { ExecutionContext, Task } from "@acp/contracts";
 import { createGitHubClientFromConfig, IssuesClient, PullsClient } from "@acp/github-integration";
 import type { CopilotPrAdapterOptions, CopilotRunRecord } from "./adapter-options.ts";
@@ -18,9 +18,24 @@ function defaultOptions(): CopilotPrAdapterOptions {
     mode,
     githubClient: createGitHubClientFromConfig({
       mode,
+      authMethod: "pat",
       token,
       baseUrl: process.env.ACP_GITHUB_API_BASE_URL
     })
+  };
+}
+
+function mergeFollowupContext(record: CopilotRunRecord, context?: AdapterFollowupContext): CopilotRunRecord {
+  if (!context?.github) {
+    return record;
+  }
+
+  return {
+    ...record,
+    owner: record.owner ?? context.github.owner,
+    repo: record.repo ?? context.github.repo,
+    issueNumber: record.issueNumber ?? context.github.issueNumber,
+    prNumber: record.prNumber ?? context.github.prNumber
   };
 }
 
@@ -51,6 +66,28 @@ export class CopilotPrAdapter implements AgentAdapter {
       healthy: true,
       message: "Copilot PR adapter is in stub mode — set ACP_GITHUB_TOKEN for live GitHub dispatch."
     };
+  }
+
+  private async loadRecord(adapterRunId: string): Promise<CopilotRunRecord | undefined> {
+    if (this.options.recordStore) {
+      const stored = await this.options.recordStore.get(adapterRunId);
+      if (stored) {
+        return { ...stored, state: stored.state ?? "submitted" };
+      }
+    }
+
+    return runRecords.get(adapterRunId);
+  }
+
+  private async persistRecord(record: CopilotRunRecord): Promise<void> {
+    runRecords.set(record.adapterRunId, record);
+
+    if (this.options.recordStore) {
+      await this.options.recordStore.save({
+        ...record,
+        adapterId: "copilot-pr"
+      });
+    }
   }
 
   async submitTask(context: ExecutionContext): Promise<AdapterSubmissionResult> {
@@ -85,7 +122,7 @@ export class CopilotPrAdapter implements AgentAdapter {
         issueUrl: issue.html_url,
         state: issue.state
       };
-      runRecords.set(adapterRunId, record);
+      await this.persistRecord(record);
 
       return {
         adapterRunId,
@@ -110,8 +147,10 @@ export class CopilotPrAdapter implements AgentAdapter {
       };
     }
 
-    runRecords.set(adapterRunId, {
+    await this.persistRecord({
       adapterRunId,
+      owner: context.repository.owner,
+      repo: context.repository.name,
       state: "submitted"
     });
 
@@ -138,12 +177,13 @@ export class CopilotPrAdapter implements AgentAdapter {
   }
 
   async getStatus(adapterRunId: string): Promise<AdapterStatusResult> {
-    const record = runRecords.get(adapterRunId);
+    const record = await this.loadRecord(adapterRunId);
 
     if (this.options.mode === "live" && record?.issueNumber && this.options.githubClient) {
-      const repository = record.issueUrl?.match(/github\.com\/([^/]+)\/([^/]+)\//);
-      if (repository) {
-        const issuesClient = new IssuesClient(this.options.githubClient, repository[1], repository[2]);
+      const owner = record.owner;
+      const repo = record.repo;
+      if (owner && repo) {
+        const issuesClient = new IssuesClient(this.options.githubClient, owner, repo);
         const issue = (await issuesClient.getIssue(record.issueNumber)) as { state?: string; title?: string };
         const prStatus = mapPrStatus(issue.state ?? record.state, record.issueNumber);
 
@@ -161,7 +201,7 @@ export class CopilotPrAdapter implements AgentAdapter {
   }
 
   async collectReferences(adapterRunId: string): Promise<string[]> {
-    const record = runRecords.get(adapterRunId);
+    const record = await this.loadRecord(adapterRunId);
     const references = [`copilot:${adapterRunId}`];
 
     if (record?.issueUrl) {
@@ -175,14 +215,15 @@ export class CopilotPrAdapter implements AgentAdapter {
     return references;
   }
 
-  async sendFollowup(adapterRunId: string, instructions: string): Promise<void> {
-    const record = runRecords.get(adapterRunId);
+  async sendFollowup(adapterRunId: string, instructions: string, context?: AdapterFollowupContext): Promise<void> {
+    const existing = (await this.loadRecord(adapterRunId)) ?? { adapterRunId, state: "submitted" };
+    const record = mergeFollowupContext(existing, context);
     const body = formatCopilotRemediationComment(instructions);
 
     if (
       this.options.mode === "live" &&
       this.options.githubClient &&
-      record?.owner &&
+      record.owner &&
       record.repo
     ) {
       if (record.prNumber) {
@@ -198,14 +239,14 @@ export class CopilotPrAdapter implements AgentAdapter {
       record.lastFollowupAt = new Date().toISOString();
       record.lastFollowupMode = "live";
       record.lastFollowupPreview = body.slice(0, 200);
+      await this.persistRecord(record);
       return;
     }
 
-    if (record) {
-      record.lastFollowupAt = new Date().toISOString();
-      record.lastFollowupMode = "stub";
-      record.lastFollowupPreview = body.slice(0, 200);
-    }
+    record.lastFollowupAt = new Date().toISOString();
+    record.lastFollowupMode = "stub";
+    record.lastFollowupPreview = body.slice(0, 200);
+    await this.persistRecord(record);
   }
 
   async cancel(_adapterRunId: string): Promise<void> {

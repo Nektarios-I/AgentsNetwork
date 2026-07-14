@@ -25,8 +25,21 @@ describe("A3 integration modes", () => {
     });
 
     expect(config.github.mode).toBe("live");
+    expect(config.github.authMethod).toBe("pat");
     expect(config.perplexity.mode).toBe("live");
     expect(config.github.allowUnsignedWebhooks).toBe(false);
+  });
+
+  it("switches to live app auth when GitHub App credentials are present", () => {
+    const config = resolveIntegrationConfiguration({
+      NODE_ENV: "development",
+      ACP_GITHUB_APP_ID: "12345",
+      ACP_GITHUB_APP_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY-----\\nabc\\n-----END RSA PRIVATE KEY-----",
+      ACP_GITHUB_APP_INSTALLATION_ID: "98765"
+    });
+
+    expect(config.github.mode).toBe("live");
+    expect(config.github.authMethod).toBe("app");
   });
 
   it("returns stub reviewer decision without API key", async () => {

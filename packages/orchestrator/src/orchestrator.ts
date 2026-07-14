@@ -20,7 +20,7 @@ export function orchestrateRun(
 ): OrchestratorDecision {
   const taskPlan = createTaskPlan(task);
   const reviewGate = evaluateReviewGate(evidenceBundle, reviewDecision, policy);
-  const rawNextAction = reviewGate.allowed ? resolveNextAction(reviewDecision) : "escalate";
+  const rawNextAction = reviewGate.allowed ? resolveNextAction(reviewDecision, policy) : "escalate";
   const nextAction = resolveActionWithRemediationPolicy(rawNextAction, run, policy);
 
   return {

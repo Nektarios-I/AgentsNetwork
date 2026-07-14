@@ -41,7 +41,7 @@ export class FakeAdapter implements AgentAdapter {
     return [`fake:${adapterRunId}`];
   }
 
-  async sendFollowup(_adapterRunId: string, _instructions: string): Promise<void> {
+  async sendFollowup(_adapterRunId: string, _instructions: string, _context?: unknown): Promise<void> {
     return;
   }
 

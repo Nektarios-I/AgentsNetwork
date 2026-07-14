@@ -1,5 +1,6 @@
 import type { EvidenceBundle, EvidenceLevel } from "@acp/contracts";
 import { buildEvidenceBundle } from "./evidence-builder";
+import { deriveAdapterEvidenceLevel } from "./evidence-level.ts";
 
 export interface AdapterEvidenceBuildInput {
   id: string;
@@ -15,8 +16,8 @@ export interface AdapterEvidenceBuildInput {
   adapterReferences: string[];
 }
 
-function deriveEvidenceLevel(statusResult: any): EvidenceLevel {
-  return statusResult?.summary ? "partial" : "minimal";
+function deriveEvidenceLevel(statusResult: any, referenceCount: number): EvidenceLevel {
+  return deriveAdapterEvidenceLevel(statusResult, referenceCount);
 }
 
 export function buildAdapterEvidenceBundle(input: AdapterEvidenceBuildInput): EvidenceBundle {
@@ -30,7 +31,7 @@ export function buildAdapterEvidenceBundle(input: AdapterEvidenceBuildInput): Ev
 
   const statusLog = input.statusResult.summary ? `${input.adapterId} status: ${input.statusResult.summary}` : undefined;
   const logs = statusLog ? [statusLog] : [];
-  const evidenceLevel = deriveEvidenceLevel(input.statusResult);
+  const evidenceLevel = deriveEvidenceLevel(input.statusResult, references.length);
 
   return buildEvidenceBundle({
     id: input.id,

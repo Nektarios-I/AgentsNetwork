@@ -29,13 +29,23 @@ export interface AdapterHealthResult {
   metadata?: Record<string, unknown>;
 }
 
+export interface AdapterFollowupContext {
+  runId?: string;
+  github?: {
+    owner?: string;
+    repo?: string;
+    issueNumber?: number;
+    prNumber?: number;
+  };
+}
+
 export interface AgentAdapter {
   manifest(): AdapterManifest;
   healthCheck(): Promise<AdapterHealthResult>;
   submitTask(context: ExecutionContext): Promise<AdapterSubmissionResult>;
   getStatus(adapterRunId: string): Promise<AdapterStatusResult>;
   collectReferences(adapterRunId: string): Promise<string[]>;
-  sendFollowup(adapterRunId: string, instructions: string): Promise<void>;
+  sendFollowup(adapterRunId: string, instructions: string, context?: AdapterFollowupContext): Promise<void>;
   cancel(adapterRunId: string): Promise<void>;
   normalizeEvent(event: unknown): Record<string, unknown>;
 }

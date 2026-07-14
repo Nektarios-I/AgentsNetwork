@@ -1,10 +1,12 @@
 import type { GitHubClient } from "@acp/github-integration";
+import type { AdapterRunRecordStore } from "@acp/persistence";
 
 export type CopilotPrAdapterMode = "live" | "stub";
 
 export interface CopilotPrAdapterOptions {
   mode: CopilotPrAdapterMode;
   githubClient?: GitHubClient;
+  recordStore?: AdapterRunRecordStore;
 }
 
 export interface CopilotRunRecord {

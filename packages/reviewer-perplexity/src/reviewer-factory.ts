@@ -95,7 +95,23 @@ export function createReviewerFromConfig(config: ReviewerFactoryInput): Reviewer
 
     return {
       mode: "live",
-      review: (request, evidence, policy) => reviewer.review(request, evidence, policy)
+      review: async (request, evidence, policy) => {
+        try {
+          return await reviewer.review(request, evidence, policy);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return normalizeDecision({
+            verdict: "escalate",
+            severity: "high",
+            confidence: "low",
+            summary: `Live Perplexity review failed: ${message}`,
+            reasons: [message],
+            needsRemediation: false,
+            shouldEscalate: true,
+            evidenceReferences: [request.evidenceBundleId, ...evidence.references]
+          });
+        }
+      }
     };
   }
 

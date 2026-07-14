@@ -22,6 +22,11 @@ ACP_GITHUB_WEBHOOK_ALLOW_UNSIGNED=true
 ACP_PERPLEXITY_API_KEY=
 ACP_PERPLEXITY_MODEL=sonar
 
+# --- GitHub App auth (alternative to PAT) ---
+# ACP_GITHUB_APP_ID=
+# ACP_GITHUB_APP_PRIVATE_KEY=
+# ACP_GITHUB_APP_INSTALLATION_ID=
+
 # Optional: override API host
 # ACP_PERPLEXITY_API_BASE_URL=https://api.perplexity.ai
 ```
@@ -30,7 +35,8 @@ ACP_PERPLEXITY_MODEL=sonar
 
 | Variable | Without it | With it |
 |----------|------------|---------|
-| `ACP_GITHUB_TOKEN` | Copilot adapter runs in **stub** mode (internal IDs only) | Creates real GitHub issues on task submit |
+| `ACP_GITHUB_TOKEN` | Copilot adapter runs in **stub** mode (internal IDs only) | Creates real GitHub issues and remediation comments |
+| `ACP_GITHUB_APP_ID` + `ACP_GITHUB_APP_PRIVATE_KEY` + `ACP_GITHUB_APP_INSTALLATION_ID` | Falls back to stub without PAT | Live GitHub via App installation token |
 | `ACP_PERPLEXITY_API_KEY` | Reviewer returns **stub** approve-with-notes | Calls Perplexity API for structured verdict |
 | `ACP_GITHUB_WEBHOOK_SECRET` | Dev accepts unsigned webhooks if `ACP_GITHUB_WEBHOOK_ALLOW_UNSIGNED=true` | Verifies `X-Hub-Signature-256` on `/webhooks/github` |
 

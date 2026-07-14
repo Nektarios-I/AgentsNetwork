@@ -8,7 +8,7 @@ import { buildAdapterEvidenceBundle } from "@acp/evidence";
 import { buildRemediationInstructions, orchestrateRun } from "@acp/orchestrator";
 import type { NextAction } from "@acp/orchestrator";
 import { transitionRunState } from "@acp/orchestrator";
-import type { RunProjection, RunProjectionStore } from "@acp/persistence";
+import type { RunProjection, RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
 import { createRemediationQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger } from "@acp/observability";
@@ -127,6 +127,7 @@ async function executeAdapterCycle(
 export async function processRunTask(
   job: Job<RunTaskJobData>,
   runProjectionStore: RunProjectionStore,
+  adapterRunRecordStore: AdapterRunRecordStore,
   redis: RedisClient,
   logger?: StructuredLogger
 ): Promise<{ runId: string; status: string; decision?: unknown }> {
@@ -145,6 +146,8 @@ export async function processRunTask(
       }
     });
 
+  try {
+
   const integration = resolveIntegrationConfiguration();
   const existing = await runProjectionStore.findByRunId(runId);
   const integrationModes = {
@@ -160,7 +163,9 @@ export async function processRunTask(
     isRerun: Boolean(existing && existing.run.currentAttempt > 0)
   });
 
-  const { adapter, manifest: adapterManifest } = await resolveWorkerAdapter(task.workerAdapterId, integration);
+  const { adapter, manifest: adapterManifest } = await resolveWorkerAdapter(task.workerAdapterId, integration, {
+    adapterRunRecordStore
+  });
   const now = new Date().toISOString();
 
   let run = initializeRun(task, runId, existing, integrationModes);
@@ -173,6 +178,19 @@ export async function processRunTask(
 
   run.updatedAt = now;
 
+  if (!existing) {
+    await runProjectionStore.save({
+      run,
+      adapterRunId: "",
+      evidenceBundleId: "",
+      evidenceLevel: "minimal",
+      nextAction: "retry",
+      workerSummary: "Run accepted by worker.",
+      events: [],
+      updatedAt: now
+    });
+  }
+
   const { submission: adapterSubmissionResult, status: adapterStatusResult, references: adapterReferences } =
     await executeAdapterCycle(adapter, task, runId, adapterManifest.id, existing);
 
@@ -180,6 +198,18 @@ export async function processRunTask(
     adapterRunId: adapterSubmissionResult.adapterRunId,
     state: adapterStatusResult.state,
     attempt: run.currentAttempt
+  });
+
+  await adapterRunRecordStore.patch(adapterSubmissionResult.adapterRunId, {
+    adapterRunId: adapterSubmissionResult.adapterRunId,
+    runId,
+    adapterId: task.workerAdapterId,
+    owner: task.targetRepository.owner,
+    repo: task.targetRepository.name,
+    issueNumber: adapterSubmissionResult.externalIds?.github_issue
+      ? Number.parseInt(adapterSubmissionResult.externalIds.github_issue, 10)
+      : undefined,
+    issueUrl: adapterSubmissionResult.externalIds?.github_issue_url
   });
 
   run.metadata = {
@@ -289,7 +319,8 @@ export async function processRunTask(
     }
   };
 
-  const priorEvents = existing?.events ?? [];
+  const projectionBeforeFinalize = await runProjectionStore.findByRunId(runId);
+  const priorEvents = projectionBeforeFinalize?.events ?? [];
 
   await runProjectionStore.save({
     run: projectedRun,
@@ -324,4 +355,54 @@ export async function processRunTask(
     status: "orchestration_complete",
     decision: decision.nextAction
   };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const failedAt = new Date().toISOString();
+    const failedProjection = await runProjectionStore.findByRunId(runId);
+
+    log.error("run-task processing failed", { error: message });
+
+    const failedRun: Run = {
+      ...(failedProjection?.run ?? {
+        id: runId,
+        taskId,
+        adapterId: task.workerAdapterId,
+        currentAttempt: 0,
+        createdAt: failedAt
+      }),
+      state: "failed",
+      updatedAt: failedAt,
+      metadata: {
+        ...(failedProjection?.run.metadata ?? {}),
+        workerFailure: {
+          message,
+          at: failedAt,
+          component: "run-task-processor"
+        }
+      }
+    };
+
+    const failureEvent: Event = {
+      id: `event-${runId}-failed-${Date.now()}`,
+      runId,
+      taskId,
+      type: "run_failed",
+      occurredAt: failedAt,
+      source: "worker",
+      payload: { message }
+    };
+
+    await runProjectionStore.save({
+      run: failedRun,
+      adapterRunId: failedProjection?.adapterRunId ?? "",
+      evidenceBundleId: failedProjection?.evidenceBundleId ?? "",
+      evidenceLevel: failedProjection?.evidenceLevel ?? "minimal",
+      nextAction: "escalate",
+      workerSummary: `Run failed: ${message}`,
+      events: [...(failedProjection?.events ?? []), failureEvent],
+      updatedAt: failedAt
+    });
+
+    throw error;
+  }
 }
