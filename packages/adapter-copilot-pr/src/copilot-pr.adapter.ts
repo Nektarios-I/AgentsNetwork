@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { AgentAdapter, AdapterHealthResult, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
 import type { ExecutionContext, Task } from "@acp/contracts";
-import { createGitHubClientFromConfig, IssuesClient } from "@acp/github-integration";
+import { createGitHubClientFromConfig, IssuesClient, PullsClient } from "@acp/github-integration";
 import type { CopilotPrAdapterOptions, CopilotRunRecord } from "./adapter-options.ts";
 import { buildCopilotIssueDispatch } from "./issue-dispatcher.ts";
 import { copilotPrManifest } from "./manifest.ts";
 import { mapPrStatus } from "./pr-monitor.ts";
+import { formatCopilotRemediationComment } from "./remediation-comment.ts";
 
 const runRecords = new Map<string, CopilotRunRecord>();
 
@@ -78,6 +79,8 @@ export class CopilotPrAdapter implements AgentAdapter {
 
       const record: CopilotRunRecord = {
         adapterRunId,
+        owner: context.repository.owner,
+        repo: context.repository.name,
         issueNumber: issue.number,
         issueUrl: issue.html_url,
         state: issue.state
@@ -172,8 +175,37 @@ export class CopilotPrAdapter implements AgentAdapter {
     return references;
   }
 
-  async sendFollowup(_adapterRunId: string, _instructions: string): Promise<void> {
-    return;
+  async sendFollowup(adapterRunId: string, instructions: string): Promise<void> {
+    const record = runRecords.get(adapterRunId);
+    const body = formatCopilotRemediationComment(instructions);
+
+    if (
+      this.options.mode === "live" &&
+      this.options.githubClient &&
+      record?.owner &&
+      record.repo
+    ) {
+      if (record.prNumber) {
+        const pullsClient = new PullsClient(this.options.githubClient, record.owner, record.repo);
+        await pullsClient.createReviewComment(record.prNumber, body);
+      } else if (record.issueNumber) {
+        const issuesClient = new IssuesClient(this.options.githubClient, record.owner, record.repo);
+        await issuesClient.createComment(record.issueNumber, body);
+      } else {
+        throw new Error(`Copilot adapter run ${adapterRunId} has no GitHub issue or PR reference for live follow-up.`);
+      }
+
+      record.lastFollowupAt = new Date().toISOString();
+      record.lastFollowupMode = "live";
+      record.lastFollowupPreview = body.slice(0, 200);
+      return;
+    }
+
+    if (record) {
+      record.lastFollowupAt = new Date().toISOString();
+      record.lastFollowupMode = "stub";
+      record.lastFollowupPreview = body.slice(0, 200);
+    }
   }
 
   async cancel(_adapterRunId: string): Promise<void> {

@@ -18,6 +18,7 @@ Task submit options:
   --name, -n <taskId>      Task id (default: task-<timestamp>)
   --owner <name>           Repository owner (default: local)
   --repo <name>            Repository name (default: dev-sandbox)
+  --review-simulation <mode>  Stub review mode: remediate-once
 
 Shared options:
   --base-url <url>         Control plane base URL
@@ -72,6 +73,11 @@ function parseFlags(argv) {
 
     if (arg === "--repo") {
       flags.repo = argv[++index];
+      continue;
+    }
+
+    if (arg === "--review-simulation") {
+      flags.reviewSimulation = argv[++index];
       continue;
     }
 
@@ -159,7 +165,8 @@ async function taskSubmit(flags) {
     evidenceRequirements: [],
     constraints: [],
     metadata: {
-      source: "dev-cli"
+      source: "dev-cli",
+      ...(flags.reviewSimulation ? { reviewSimulation: flags.reviewSimulation } : {})
     }
   };
 

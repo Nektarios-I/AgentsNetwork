@@ -10,7 +10,10 @@
   },
   "dependencies": {
     "@acp/adapter-aider": "workspace:*",
+    "@acp/adapter-claude-code": "workspace:*",
+    "@acp/adapter-continue": "workspace:*",
     "@acp/adapter-copilot-pr": "workspace:*",
+    "@acp/adapter-gemini-cli": "workspace:*",
     "@acp/contracts": "workspace:*",
     "@acp/config-loader": "workspace:*",
     "@acp/evidence": "workspace:*",

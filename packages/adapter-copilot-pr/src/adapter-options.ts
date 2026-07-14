@@ -9,8 +9,13 @@ export interface CopilotPrAdapterOptions {
 
 export interface CopilotRunRecord {
   adapterRunId: string;
+  owner?: string;
+  repo?: string;
   issueNumber?: number;
   issueUrl?: string;
   prNumber?: number;
   state: string;
+  lastFollowupAt?: string;
+  lastFollowupMode?: "live" | "stub";
+  lastFollowupPreview?: string;
 }

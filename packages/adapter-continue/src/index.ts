@@ -1,3 +1,3 @@
-export * from "./continue.adapter";
-export * from "./continue-session-mapper";
-export * from "./manifest";
+export * from "./continue.adapter.ts";
+export * from "./continue-session-mapper.ts";
+export * from "./manifest.ts";

@@ -4,7 +4,17 @@ import type { AgentAdapter } from "@acp/adapter-sdk";
 
 const ADAPTER_PACKAGES: Record<string, string> = {
   "copilot-pr": "@acp/adapter-copilot-pr",
-  aider: "@acp/adapter-aider"
+  aider: "@acp/adapter-aider",
+  "claude-code": "@acp/adapter-claude-code",
+  "gemini-cli": "@acp/adapter-gemini-cli",
+  continue: "@acp/adapter-continue"
+};
+
+const SCAFFOLD_ADAPTER_EXPORTS: Record<string, string> = {
+  aider: "AiderAdapter",
+  "claude-code": "ClaudeCodeAdapter",
+  "gemini-cli": "GeminiCliAdapter",
+  continue: "ContinueAdapter"
 };
 
 export async function resolveWorkerAdapter(
@@ -39,11 +49,16 @@ export async function resolveWorkerAdapter(
     return { adapter, manifest: adapter.manifest() };
   }
 
-  if (adapterId === "aider") {
-    const AiderAdapter = module.AiderAdapter as new () => AgentAdapter;
-    const adapter = new AiderAdapter();
+  const exportName = SCAFFOLD_ADAPTER_EXPORTS[adapterId];
+  if (exportName && module[exportName]) {
+    const AdapterClass = module[exportName] as new () => AgentAdapter;
+    const adapter = new AdapterClass();
     return { adapter, manifest: adapter.manifest() };
   }
 
   throw new Error(`Adapter "${adapterId}" is registered but not yet wired in resolveWorkerAdapter.`);
+}
+
+export function listSupportedAdapters(): string[] {
+  return Object.keys(ADAPTER_PACKAGES);
 }

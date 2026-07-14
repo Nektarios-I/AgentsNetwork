@@ -43,7 +43,7 @@ console.log(`[bootstrap] project root: ${getProjectRoot()}`);
 console.log(`[bootstrap] node: ${process.version}`);
 
 ensureProjectEnvFile();
-runStep("install workspace dependencies", ["-w", "install"]);
+runStep("install workspace dependencies", ["-w", "install", "--no-frozen-lockfile"]);
 runStep("verify smoke script", ["-w", "run", "smoke"]);
 runStep("typecheck all packages", ["-w", "run", "typecheck"]);
 runStep("run unit/integration tests", ["test"]);

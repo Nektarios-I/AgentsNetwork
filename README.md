@@ -39,14 +39,14 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A5 — live PR remediation comments, more adapters, CI live jobs.
+**Next:** A6 — GitHub App auth, live Copilot agent dispatch, production deployment.
 
-| A4 deliverable | What you get |
+| A5 deliverable | What you get |
 |----------------|--------------|
-| Remediation loops | Review → remediate → re-run until approve/escalate |
-| Policy caps | `maxCycles` from policy YAML |
-| Stub simulation | `reviewSimulation: remediate-once` in task metadata |
-| Aider adapter | `workerAdapterId: aider` |
+| Live follow-up | GitHub issue/PR comments when token set |
+| All adapters | copilot-pr, aider, claude-code, gemini-cli, continue |
+| dev-cli | `--review-simulation remediate-once` |
+| CI | bootstrap + Redis e2e job |
 
 ## Common Commands
 

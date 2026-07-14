@@ -1,6 +1,6 @@
 import type { AgentAdapter, AdapterHealthResult, AdapterStatusResult, AdapterSubmissionResult } from "@acp/adapter-sdk";
 import type { ExecutionContext } from "@acp/contracts";
-import { geminiCliManifest } from "./manifest";
+import { geminiCliManifest } from "./manifest.ts";
 
 export class GeminiCliAdapter implements AgentAdapter {
   manifest() {

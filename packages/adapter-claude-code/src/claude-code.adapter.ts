@@ -1,6 +1,6 @@
 import type { AgentAdapter, AdapterHealthResult, AdapterStatusResult, AdapterSubmissionResult } from "@acp/adapter-sdk";
 import type { ExecutionContext } from "@acp/contracts";
-import { claudeCodeManifest } from "./manifest";
+import { claudeCodeManifest } from "./manifest.ts";
 
 export class ClaudeCodeAdapter implements AgentAdapter {
   manifest() {

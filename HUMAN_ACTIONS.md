@@ -6,7 +6,7 @@ Actions that **only you** can perform. All A3 code is complete — stub mode wor
 
 | # | Action | When |
 |---|--------|------|
-| H1 | Copy secrets into `.env` | Ready for live integrations |
+| H1 | Copy secrets into `.env` | Ready for live integrations (dispatch **and** remediation comments) |
 | H2 | Pick GitHub repo (`--owner` / `--repo`) | Live adapter tests |
 | H3 | Start webhook tunnel (ngrok etc.) | Live GitHub → local webhooks |
 | H4 | Create GitHub PAT or App | Live API access |

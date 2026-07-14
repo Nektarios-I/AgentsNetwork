@@ -1,6 +1,6 @@
 import type { AgentAdapter, AdapterHealthResult, AdapterStatusResult, AdapterSubmissionResult } from "@acp/adapter-sdk";
 import type { ExecutionContext } from "@acp/contracts";
-import { continueManifest } from "./manifest";
+import { continueManifest } from "./manifest.ts";
 
 export class ContinueAdapter implements AgentAdapter {
   manifest() {

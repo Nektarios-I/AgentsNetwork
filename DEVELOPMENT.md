@@ -24,6 +24,7 @@ node scripts/dev.mjs
 
 # Terminal 2 — work with tasks
 node scripts/dev-cli.mjs task submit --objective "my task"
+node scripts/dev-cli.mjs task submit --review-simulation remediate-once --objective "remediation demo"
 node scripts/dev-cli.mjs run follow <runId>
 
 # Inspect logs
@@ -109,7 +110,7 @@ Integration credentials use **automatic stub/live switching**:
 
 | Variable | Stub (missing) | Live (set) |
 |----------|----------------|------------|
-| `ACP_GITHUB_TOKEN` | Internal adapter IDs only | Real GitHub issue dispatch |
+| `ACP_GITHUB_TOKEN` | Internal adapter IDs only | Real GitHub issue dispatch **and** remediation comments |
 | `ACP_PERPLEXITY_API_KEY` | Stub approve-with-notes review | Perplexity API review |
 | `ACP_GITHUB_WEBHOOK_SECRET` | Unsigned webhooks in dev (default) | Signature verification |
 
