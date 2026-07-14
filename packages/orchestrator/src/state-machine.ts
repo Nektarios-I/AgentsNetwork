@@ -1,5 +1,5 @@
 import type { RunState } from "@acp/contracts";
-import { AllowedTransitions } from "./lifecycle";
+import { AllowedTransitions } from "./lifecycle.ts";
 
 export function canTransitionRunState(fromState: RunState, toState: RunState): boolean {
   return AllowedTransitions.get(fromState)?.includes(toState) ?? false;

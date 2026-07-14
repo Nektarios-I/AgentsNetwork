@@ -2,6 +2,15 @@ import { Queue } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { Task } from "@acp/contracts";
 
+export interface RemediationJobData {
+  runId: string;
+  taskId: string;
+  task: Task;
+  adapterRunId: string;
+  instructions: string;
+  attempt: number;
+}
+
 export interface RunTaskJobData {
   taskId: string;
   runId: string;
@@ -33,6 +42,11 @@ export function createSyncEventsQueue(connection: RedisClient): Queue<SyncEvents
   return new Queue<SyncEventsJobData>("sync-events", { connection });
 }
 
+export function createRemediationQueue(connection: RedisClient): Queue<RemediationJobData> {
+  return new Queue<RemediationJobData>("remediation", { connection });
+}
+
 export const runTaskQueueName = "run-task";
 export const reviewTaskQueueName = "review-task";
 export const syncEventsQueueName = "sync-events";
+export const remediationQueueName = "remediation";

@@ -1,13 +1,15 @@
 import type { Job } from "bullmq";
+import type { Redis as RedisClient } from "ioredis";
+import type { AgentAdapter, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
 import type { Event, ReviewRequest, Run, Task } from "@acp/contracts";
 import type { ExecutionContext } from "@acp/contracts";
 import { resolveIntegrationConfiguration, resolvePolicyConfig } from "@acp/config-loader";
 import { buildAdapterEvidenceBundle } from "@acp/evidence";
-import { orchestrateRun } from "@acp/orchestrator";
+import { buildRemediationInstructions, orchestrateRun } from "@acp/orchestrator";
 import type { NextAction } from "@acp/orchestrator";
 import { transitionRunState } from "@acp/orchestrator";
-import type { RunProjectionStore } from "@acp/persistence";
-import type { RunTaskJobData } from "@acp/worker-queues";
+import type { RunProjection, RunProjectionStore } from "@acp/persistence";
+import { createRemediationQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger } from "@acp/observability";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
@@ -45,12 +47,91 @@ function projectEventType(nextAction: NextAction): Event["type"] {
   }
 }
 
+function buildExecutionContext(task: Task, runId: string, adapterId: string): ExecutionContext {
+  return {
+    taskId: task.id,
+    runId,
+    adapterId,
+    repository: task.targetRepository,
+    workingDirectory: "/workspace",
+    environment: {
+      objective: task.objective,
+      policyProfile: task.policyProfile,
+      ...(task.instructions ? { instructions: task.instructions } : {})
+    },
+    evidenceRequirements: task.evidenceRequirements
+  };
+}
+
+function initializeRun(task: Task, runId: string, existing: RunProjection | undefined, integrationModes: Record<string, string>): Run {
+  const now = new Date().toISOString();
+
+  if (existing) {
+    return {
+      ...existing.run,
+      updatedAt: now,
+      metadata: {
+        ...existing.run.metadata,
+        integrationModes
+      }
+    };
+  }
+
+  return {
+    id: runId,
+    taskId: task.id,
+    adapterId: task.workerAdapterId,
+    state: "queued",
+    currentAttempt: 0,
+    createdAt: now,
+    updatedAt: now,
+    metadata: { integrationModes }
+  };
+}
+
+async function executeAdapterCycle(
+  adapter: AgentAdapter,
+  task: Task,
+  runId: string,
+  adapterId: string,
+  existing: RunProjection | undefined
+): Promise<{
+  submission: AdapterSubmissionResult;
+  status: AdapterStatusResult;
+  references: string[];
+}> {
+  if (existing?.adapterRunId && existing.run.currentAttempt > 0) {
+    const adapterRunId = existing.adapterRunId;
+    return {
+      submission: {
+        adapterRunId,
+        state: "running",
+        externalIds: (existing.run.metadata?.adapterSubmissionResult as { externalIds?: Record<string, string> } | undefined)
+          ?.externalIds,
+        metadata: existing.run.metadata?.adapterSubmissionResult as Record<string, unknown> | undefined,
+        isSynchronous: false
+      },
+      status: await adapter.getStatus(adapterRunId),
+      references: await adapter.collectReferences(adapterRunId)
+    };
+  }
+
+  const submission = await adapter.submitTask(buildExecutionContext(task, runId, adapterId));
+  return {
+    submission,
+    status: await adapter.getStatus(submission.adapterRunId),
+    references: await adapter.collectReferences(submission.adapterRunId)
+  };
+}
+
 export async function processRunTask(
   job: Job<RunTaskJobData>,
   runProjectionStore: RunProjectionStore,
+  redis: RedisClient,
   logger?: StructuredLogger
 ): Promise<{ runId: string; status: string; decision?: unknown }> {
-  const { runId, taskId, task: jobTask } = job.data;
+  const { runId, task } = job.data;
+  const taskId = task.id;
   const log =
     logger ??
     createConsoleLogger({
@@ -65,65 +146,41 @@ export async function processRunTask(
     });
 
   const integration = resolveIntegrationConfiguration();
+  const existing = await runProjectionStore.findByRunId(runId);
+  const integrationModes = {
+    github: integration.github.mode,
+    perplexity: integration.perplexity.mode
+  };
+
   log.info("processing run-task job", {
     githubMode: integration.github.mode,
     perplexityMode: integration.perplexity.mode,
-    adapterId: jobTask.workerAdapterId
+    adapterId: task.workerAdapterId,
+    attempt: existing?.run.currentAttempt ?? 0,
+    isRerun: Boolean(existing && existing.run.currentAttempt > 0)
   });
 
-  const { adapter, manifest: adapterManifest } = await resolveWorkerAdapter(jobTask.workerAdapterId, integration);
-  const task: Task = jobTask;
+  const { adapter, manifest: adapterManifest } = await resolveWorkerAdapter(task.workerAdapterId, integration);
   const now = new Date().toISOString();
 
-  let run: Run = {
-    id: runId,
-    taskId,
-    adapterId: adapterManifest.id,
-    state: "queued",
-    currentAttempt: 0,
-    createdAt: now,
-    updatedAt: now,
-    metadata: {
-      integrationModes: {
-        github: integration.github.mode,
-        perplexity: integration.perplexity.mode
-      }
-    }
-  };
+  let run = initializeRun(task, runId, existing, integrationModes);
 
-  run.state = transitionRunState(run.state, "submitted");
-  run.updatedAt = new Date().toISOString();
+  if (run.state === "queued") {
+    run.state = transitionRunState(run.state, "submitted");
+  } else if (run.state === "remediation_requested" || run.state === "running") {
+    run.state = "running";
+  }
 
-  const executionContext: ExecutionContext = {
-    taskId,
-    runId,
-    adapterId: adapterManifest.id,
-    repository: task.targetRepository,
-    workingDirectory: "/workspace",
-    environment: {
-      objective: task.objective,
-      policyProfile: task.policyProfile,
-      ...(task.instructions ? { instructions: task.instructions } : {})
-    },
-    evidenceRequirements: task.evidenceRequirements
-  };
+  run.updatedAt = now;
 
-  const adapterSubmissionResult = await adapter.submitTask(executionContext);
-  const adapterStatusResult = await adapter.getStatus(adapterSubmissionResult.adapterRunId);
-  const adapterReferences = await adapter.collectReferences(adapterSubmissionResult.adapterRunId);
+  const { submission: adapterSubmissionResult, status: adapterStatusResult, references: adapterReferences } =
+    await executeAdapterCycle(adapter, task, runId, adapterManifest.id, existing);
 
-  log.info("adapter submission complete", {
+  log.info("adapter execution snapshot", {
     adapterRunId: adapterSubmissionResult.adapterRunId,
-    state: adapterSubmissionResult.state,
-    isSynchronous: adapterSubmissionResult.isSynchronous,
-    mode: integration.github.mode
-  });
-  log.info("adapter status snapshot", {
     state: adapterStatusResult.state,
-    summary: adapterStatusResult.summary
+    attempt: run.currentAttempt
   });
-
-  const adapterReference = `adapter:${adapterSubmissionResult.adapterRunId}`;
 
   run.metadata = {
     ...run.metadata,
@@ -139,7 +196,7 @@ export async function processRunTask(
   };
 
   const evidenceBundle = buildAdapterEvidenceBundle({
-    id: `evidence-${runId}`,
+    id: `evidence-${runId}-a${run.currentAttempt}`,
     runId,
     taskId,
     adapterId: adapterManifest.id,
@@ -155,7 +212,8 @@ export async function processRunTask(
     evidenceBundle: {
       id: evidenceBundle.id,
       level: evidenceBundle.level,
-      referenceCount: evidenceBundle.references.length
+      referenceCount: evidenceBundle.references.length,
+      attempt: run.currentAttempt
     }
   };
 
@@ -163,30 +221,31 @@ export async function processRunTask(
   const reviewer = createReviewerFromIntegration(integration.perplexity);
 
   const reviewRequest: ReviewRequest = {
-    id: `review-${runId}`,
+    id: `review-${runId}-a${run.currentAttempt}`,
     taskId,
     runId,
     policyProfile: task.policyProfile,
     reviewerProfile: task.reviewerProfile,
     evidenceBundleId: evidenceBundle.id,
-    summary: `Review evidence for task ${task.objective}`,
-    createdAt: new Date().toISOString()
+    summary: `Review evidence for task ${task.objective} (attempt ${run.currentAttempt})`,
+    createdAt: now
   };
 
-  const reviewDecision = await runReview(reviewer, reviewRequest, evidenceBundle, policy);
-
-  log.info("review decision resolved", {
-    reviewerMode: reviewer.mode,
-    verdict: reviewDecision.verdict,
-    severity: reviewDecision.severity
+  const reviewDecision = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
+    attempt: run.currentAttempt,
+    task
   });
 
   const decision = orchestrateRun(task, run, evidenceBundle, reviewDecision, policy);
 
-  log.info("orchestrator decision resolved", { nextAction: decision.nextAction });
+  log.info("orchestrator decision resolved", {
+    nextAction: decision.nextAction,
+    rawNextAction: decision.rawNextAction,
+    attempt: run.currentAttempt
+  });
 
   const projectedState = projectRunState(decision.nextAction);
-  const workerSummary = `Adapter ${adapterManifest.id} (${integration.github.mode}) + reviewer (${reviewer.mode}) → ${decision.nextAction}.`;
+  const workerSummary = `Adapter ${adapterManifest.id} attempt ${run.currentAttempt} → ${decision.nextAction}.`;
 
   const projectedRun: Run = {
     ...run,
@@ -196,6 +255,7 @@ export async function processRunTask(
       ...run.metadata,
       workerOutcome: {
         nextAction: decision.nextAction,
+        rawNextAction: decision.rawNextAction,
         projectedState,
         workerSummary,
         evidenceBundleId: evidenceBundle.id,
@@ -203,13 +263,14 @@ export async function processRunTask(
         adapterRunId: adapterSubmissionResult.adapterRunId,
         reviewVerdict: reviewDecision.verdict,
         reviewerMode: reviewer.mode,
-        githubMode: integration.github.mode
+        githubMode: integration.github.mode,
+        attempt: run.currentAttempt
       }
     }
   };
 
   const syncedEvent: Event = {
-    id: `event-${runId}-${decision.nextAction}`,
+    id: `event-${runId}-${decision.nextAction}-a${run.currentAttempt}`,
     runId,
     taskId,
     type: projectEventType(decision.nextAction),
@@ -220,12 +281,15 @@ export async function processRunTask(
       evidenceBundleId: evidenceBundle.id,
       reviewVerdict: reviewDecision.verdict,
       reviewerMode: reviewer.mode,
-      githubMode: integration.github.mode,
       nextAction: decision.nextAction,
+      rawNextAction: decision.rawNextAction,
+      attempt: run.currentAttempt,
       projectedState,
       workerSummary
     }
   };
+
+  const priorEvents = existing?.events ?? [];
 
   await runProjectionStore.save({
     run: projectedRun,
@@ -234,9 +298,26 @@ export async function processRunTask(
     evidenceLevel: evidenceBundle.level,
     nextAction: decision.nextAction,
     workerSummary,
-    events: [syncedEvent],
+    events: [...priorEvents, syncedEvent],
     updatedAt: projectedRun.updatedAt
   });
+
+  if (decision.nextAction === "remediate") {
+    const remediationQueue = createRemediationQueue(redis);
+    const instructions = buildRemediationInstructions(reviewDecision);
+
+    await remediationQueue.add("remediation", {
+      runId,
+      taskId,
+      task,
+      adapterRunId: adapterSubmissionResult.adapterRunId,
+      instructions,
+      attempt: run.currentAttempt
+    });
+
+    log.info("remediation job queued", { adapterRunId: adapterSubmissionResult.adapterRunId });
+    return { runId, status: "remediation_queued", decision: decision.nextAction };
+  }
 
   return {
     runId,

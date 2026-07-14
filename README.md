@@ -39,7 +39,14 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A4 — remediation loops, more adapters, production hardening.
+**Next:** A5 — live PR remediation comments, more adapters, CI live jobs.
+
+| A4 deliverable | What you get |
+|----------------|--------------|
+| Remediation loops | Review → remediate → re-run until approve/escalate |
+| Policy caps | `maxCycles` from policy YAML |
+| Stub simulation | `reviewSimulation: remediate-once` in task metadata |
+| Aider adapter | `workerAdapterId: aider` |
 
 ## Common Commands
 

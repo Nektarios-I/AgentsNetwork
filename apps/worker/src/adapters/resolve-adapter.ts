@@ -3,7 +3,8 @@ import { createGitHubClientFromConfig } from "@acp/github-integration";
 import type { AgentAdapter } from "@acp/adapter-sdk";
 
 const ADAPTER_PACKAGES: Record<string, string> = {
-  "copilot-pr": "@acp/adapter-copilot-pr"
+  "copilot-pr": "@acp/adapter-copilot-pr",
+  aider: "@acp/adapter-aider"
 };
 
 export async function resolveWorkerAdapter(
@@ -35,10 +36,13 @@ export async function resolveWorkerAdapter(
       })
     });
 
-    return {
-      adapter,
-      manifest: adapter.manifest()
-    };
+    return { adapter, manifest: adapter.manifest() };
+  }
+
+  if (adapterId === "aider") {
+    const AiderAdapter = module.AiderAdapter as new () => AgentAdapter;
+    const adapter = new AiderAdapter();
+    return { adapter, manifest: adapter.manifest() };
   }
 
   throw new Error(`Adapter "${adapterId}" is registered but not yet wired in resolveWorkerAdapter.`);

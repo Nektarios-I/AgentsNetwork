@@ -5,15 +5,18 @@ import {
   createRunTaskQueue,
   createReviewTaskQueue,
   createSyncEventsQueue,
+  createRemediationQueue,
   runTaskQueueName,
   reviewTaskQueueName,
-  syncEventsQueueName
+  syncEventsQueueName,
+  remediationQueueName
 } from "@acp/worker-queues";
 import { RunProjectionStore } from "@acp/persistence";
 import { createConsoleLogger, type StructuredLogger } from "@acp/observability";
 import { processRunTask } from "./processors/run-task.processor.ts";
 import { processReviewTask } from "./processors/review-task.processor.ts";
 import { processSyncEventsTask } from "./processors/sync-events.processor.ts";
+import { processRemediationTask } from "./processors/remediation.processor.ts";
 
 const require = createRequire(import.meta.url);
 const Redis = require("ioredis") as typeof import("ioredis").default;
@@ -60,14 +63,16 @@ export async function startWorker(redisUrl: string): Promise<void> {
   const runTaskQueueEvents = new QueueEvents(runTaskQueueName, { connection: bullMqConnection });
   const reviewTaskQueueEvents = new QueueEvents(reviewTaskQueueName, { connection: bullMqConnection });
   const syncEventsQueueEvents = new QueueEvents(syncEventsQueueName, { connection: bullMqConnection });
+  const remediationQueueEvents = new QueueEvents(remediationQueueName, { connection: bullMqConnection });
 
   createRunTaskQueue(redis);
   createReviewTaskQueue(redis);
   createSyncEventsQueue(redis);
+  createRemediationQueue(redis);
 
   const runTaskWorker = new Worker(
     runTaskQueueName,
-    (job) => processRunTask(job, runProjectionStore, createJobLogger(logger, runTaskQueueName, job.id, job.data)),
+    (job) => processRunTask(job, runProjectionStore, redis, createJobLogger(logger, runTaskQueueName, job.id, job.data)),
     { connection: bullMqConnection }
   );
   const reviewTaskWorker = new Worker(reviewTaskQueueName, processReviewTask, { connection: bullMqConnection });
@@ -75,6 +80,17 @@ export async function startWorker(redisUrl: string): Promise<void> {
     syncEventsQueueName,
     (job) =>
       processSyncEventsTask(job, runProjectionStore, createJobLogger(logger, syncEventsQueueName, job.id, job.data)),
+    { connection: bullMqConnection }
+  );
+  const remediationWorker = new Worker(
+    remediationQueueName,
+    (job) =>
+      processRemediationTask(
+        job,
+        runProjectionStore,
+        redis,
+        createJobLogger(logger, remediationQueueName, job.id, job.data)
+      ),
     { connection: bullMqConnection }
   );
 
@@ -90,10 +106,15 @@ export async function startWorker(redisUrl: string): Promise<void> {
     createJobLogger(logger, syncEventsQueueName, job.id).info("sync-events job completed");
   });
 
+  remediationWorker.on("completed", (job) => {
+    createJobLogger(logger, remediationQueueName, job.id).info("remediation job completed");
+  });
+
   for (const [name, events] of [
     [runTaskQueueName, runTaskQueueEvents],
     [reviewTaskQueueName, reviewTaskQueueEvents],
-    [syncEventsQueueName, syncEventsQueueEvents]
+    [syncEventsQueueName, syncEventsQueueEvents],
+    [remediationQueueName, remediationQueueEvents]
   ] as const) {
     events.on("failed", ({ jobId, failedReason }) => {
       createJobLogger(logger, name, jobId).error("queue job failed", { failedReason });
@@ -101,7 +122,7 @@ export async function startWorker(redisUrl: string): Promise<void> {
   }
 
   logger.info("ready to process queues", {
-    queues: [runTaskQueueName, reviewTaskQueueName, syncEventsQueueName]
+    queues: [runTaskQueueName, reviewTaskQueueName, syncEventsQueueName, remediationQueueName]
   });
 
   process.on("SIGTERM", async () => {
@@ -109,9 +130,11 @@ export async function startWorker(redisUrl: string): Promise<void> {
     await runTaskWorker.close();
     await reviewTaskWorker.close();
     await syncEventsWorker.close();
+    await remediationWorker.close();
     await runTaskQueueEvents.close();
     await reviewTaskQueueEvents.close();
     await syncEventsQueueEvents.close();
+    await remediationQueueEvents.close();
     await redis.quit();
     process.exit(0);
   });

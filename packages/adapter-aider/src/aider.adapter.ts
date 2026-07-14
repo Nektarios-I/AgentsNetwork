@@ -1,7 +1,7 @@
 import type { AgentAdapter, AdapterHealthResult, AdapterStatusResult, AdapterSubmissionResult } from "@acp/adapter-sdk";
 import type { ExecutionContext } from "@acp/contracts";
-import { buildAiderCommand } from "./aider-command-builder";
-import { aiderManifest } from "./manifest";
+import { buildAiderCommand } from "./aider-command-builder.ts";
+import { aiderManifest } from "./manifest.ts";
 
 export class AiderAdapter implements AgentAdapter {
   manifest() {

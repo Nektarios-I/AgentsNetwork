@@ -9,6 +9,7 @@
     "typecheck": "pnpm --dir ../.. exec tsc -p apps/worker/tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@acp/adapter-aider": "workspace:*",
     "@acp/adapter-copilot-pr": "workspace:*",
     "@acp/contracts": "workspace:*",
     "@acp/config-loader": "workspace:*",

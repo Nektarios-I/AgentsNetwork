@@ -192,4 +192,52 @@ describe("dev stack e2e", () => {
     },
     45_000
   );
+
+  it(
+    "completes a remediation cycle when reviewSimulation is remediate-once",
+    async () => {
+      const taskId = `task-remediation-e2e-${Date.now()}`;
+      const submitResponse = await fetch(`${stack.baseUrl}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: taskId,
+          objective: "Remediation cycle e2e task",
+          targetRepository: { owner: "e2e", name: "sandbox" },
+          workerAdapterId: "copilot-pr",
+          policyProfile: "default-review-policy",
+          evidenceRequirements: [],
+          constraints: [],
+          metadata: { reviewSimulation: "remediate-once" }
+        })
+      });
+
+      expect(submitResponse.status).toBe(201);
+      const submitBody = (await submitResponse.json()) as TaskSubmitResponse;
+
+      const startedAt = Date.now();
+      let latestRun: RunRecord | undefined;
+
+      while (Date.now() - startedAt < 45_000) {
+        const statusResponse = await fetch(`${stack.baseUrl}/runs/${encodeURIComponent(submitBody.runId)}`);
+        latestRun = (await statusResponse.json()) as RunRecord;
+
+        if (TERMINAL_RUN_STATES.has(latestRun.state)) {
+          break;
+        }
+
+        await sleep(500);
+      }
+
+      expect(latestRun).toBeDefined();
+      expect(latestRun!.state).toBe("completed");
+
+      const eventsResponse = await fetch(`${stack.baseUrl}/runs/${encodeURIComponent(submitBody.runId)}/events`);
+      const events = (await eventsResponse.json()) as RunEvent[];
+
+      expect(events.some((event) => event.type === "remediation_requested")).toBe(true);
+      expect(events.some((event) => event.type === "run_completed")).toBe(true);
+    },
+    50_000
+  );
 });

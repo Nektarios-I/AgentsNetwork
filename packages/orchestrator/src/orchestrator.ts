@@ -1,12 +1,14 @@
 import type { EvidenceBundle, PolicyConfig, ReviewDecision, Run, Task } from "@acp/contracts";
-import { createTaskPlan } from "./task-planner";
-import { evaluateReviewGate } from "./review-gate";
-import { resolveNextAction } from "./next-action-resolver";
+import { createTaskPlan } from "./task-planner.ts";
+import { evaluateReviewGate } from "./review-gate.ts";
+import { resolveNextAction } from "./next-action-resolver.ts";
+import { resolveActionWithRemediationPolicy } from "./remediation-policy.ts";
 
 export interface OrchestratorDecision {
   taskPlan: ReturnType<typeof createTaskPlan>;
   reviewGate: ReturnType<typeof evaluateReviewGate>;
   nextAction: ReturnType<typeof resolveNextAction>;
+  rawNextAction: ReturnType<typeof resolveNextAction>;
 }
 
 export function orchestrateRun(
@@ -18,11 +20,13 @@ export function orchestrateRun(
 ): OrchestratorDecision {
   const taskPlan = createTaskPlan(task);
   const reviewGate = evaluateReviewGate(evidenceBundle, reviewDecision, policy);
-  const nextAction = reviewGate.allowed ? resolveNextAction(reviewDecision) : "escalate";
+  const rawNextAction = reviewGate.allowed ? resolveNextAction(reviewDecision) : "escalate";
+  const nextAction = resolveActionWithRemediationPolicy(rawNextAction, run, policy);
 
   return {
     taskPlan,
     reviewGate,
-    nextAction
+    nextAction,
+    rawNextAction
   };
 }
