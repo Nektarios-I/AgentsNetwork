@@ -136,6 +136,25 @@ Requires Prometheus Operator CRDs. Enable via Helm with `serviceMonitor.enabled=
 docker compose --profile observability up -d
 ```
 
+Enable trace export from apps:
+
+```env
+ACP_OTEL_ENABLED=true
+ACP_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+```
+
+With the full container stack:
+
+```bash
+ACP_OTEL_ENABLED=true docker compose --profile observability --profile full up --build
+```
+
+Spans cover HTTP requests (control-plane) and BullMQ jobs (worker). The local collector uses a `debug` exporter — replace with your OTLP backend for production.
+
+## Image release (A11)
+
+Push a `v*` tag to publish images to GHCR via `.github/workflows/release-images.yml`.
+
 ## Recommended next production steps
 
 1. Host control-plane + worker as separate processes (systemd, Kubernetes, or PM2)

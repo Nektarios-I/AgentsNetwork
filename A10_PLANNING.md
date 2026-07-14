@@ -65,8 +65,8 @@ kubectl apply -k deploy/kubernetes/
 
 ---
 
-## Next (A11+)
+## Next (A12+)
 
-- Full OpenTelemetry SDK instrumentation in apps
-- Helm values for external Redis / managed secrets
-- Image signing and release automation
+- OTLP metrics export alongside Prometheus scrape
+- Helm subchart for bundled otel-collector
+- Image signing (cosign)

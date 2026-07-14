@@ -39,7 +39,13 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A11+ — full OTEL SDK instrumentation, external Redis Helm values, release automation.
+**Next:** A12+ — OTLP metrics export, bundled otel-collector Helm subchart, cosign signing.
+
+| A11 deliverable | What you get |
+|----------------|--------------|
+| OTEL tracing | Opt-in `ACP_OTEL_ENABLED` + OTLP HTTP export |
+| External Redis | Helm `redis.externalUrl` for managed Redis |
+| GHCR release | `release-images.yml` on `v*` tags |
 
 | A10 deliverable | What you get |
 |----------------|--------------|

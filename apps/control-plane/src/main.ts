@@ -1,8 +1,8 @@
 import { createApp } from "./app.ts";
 import { createDependencyContainer } from "./server/dependency-container.ts";
 import { startHttpServer } from "./server/http-server.ts";
-import { resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
-import { createConsoleLogger } from "@acp/observability";
+import { resolveOtelConfiguration, resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
+import { createConsoleLogger, initializeOpenTelemetry, shutdownOpenTelemetry } from "@acp/observability";
 import { Redis } from "ioredis";
 
 const startupLogger = createConsoleLogger({ service: "control-plane", component: "startup" });
@@ -37,8 +37,17 @@ async function createConnectedRedis(redisUrl: string): Promise<Redis> {
 async function start(): Promise<void> {
   const startup = resolveStartupConfiguration();
   const runtime = startup.runtime;
+  const otel = resolveOtelConfiguration();
 
   try {
+    initializeOpenTelemetry(otel);
+    if (otel.enabled) {
+      startupLogger.info("OpenTelemetry tracing enabled", {
+        serviceName: otel.serviceName,
+        endpoint: otel.endpoint
+      });
+    }
+
     startupLogger.info("startup configuration resolved", {
       appConfigPath: startup.appConfigPath,
       appConfigPresent: startup.appConfigPresent,
@@ -66,6 +75,15 @@ async function start(): Promise<void> {
       port: runtime.httpPort,
       logger: dependencies.logger.child({ component: "http-server" })
     });
+
+    const shutdown = async (signal: string) => {
+      startupLogger.info("shutting down", { signal });
+      await shutdownOpenTelemetry();
+      process.exit(0);
+    };
+
+    process.on("SIGTERM", () => void shutdown("SIGTERM"));
+    process.on("SIGINT", () => void shutdown("SIGINT"));
   } catch (error) {
     startupLogger.error(formatStartupError(error, runtime));
     process.exit(1);

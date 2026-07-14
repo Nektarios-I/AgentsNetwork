@@ -32,6 +32,9 @@ spec:
                 name: acp-config
             - secretRef:
                 name: {{ $secretName }}
+          env:
+            - name: ACP_OTEL_SERVICE_NAME
+              value: acp-worker
           readinessProbe:
             httpGet:
               path: /metrics

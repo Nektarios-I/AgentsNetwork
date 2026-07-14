@@ -5,3 +5,4 @@ export * from "./process-metrics.ts";
 export * from "./prometheus.ts";
 export * from "./telemetry.ts";
 export * from "./tracing.ts";
+export * from "./otel.ts";

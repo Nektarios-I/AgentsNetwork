@@ -4,10 +4,12 @@ import { registerRunsRoutes } from "./routes/runs.route.ts";
 import { registerTasksRoutes } from "./routes/tasks.route.ts";
 import { registerWebhooksRoutes } from "./routes/webhooks.route.ts";
 import type { DependencyContainer } from "./server/dependency-container.ts";
+import { registerFastifyOtelTracing } from "./server/fastify-otel.ts";
 
 export function createApp(dependencies: DependencyContainer) {
   const app = Fastify({ logger: true });
 
+  registerFastifyOtelTracing(app);
   registerHealthRoutes(app, dependencies);
   registerTasksRoutes(app, dependencies);
   registerRunsRoutes(app, dependencies);

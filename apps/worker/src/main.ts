@@ -1,6 +1,6 @@
 import { startWorker } from "./worker.ts";
-import { resolveIntegrationConfiguration, resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
-import { createConsoleLogger } from "@acp/observability";
+import { resolveIntegrationConfiguration, resolveOtelConfiguration, resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
+import { createConsoleLogger, initializeOpenTelemetry } from "@acp/observability";
 
 const startupLogger = createConsoleLogger({ service: "worker", component: "startup" });
 
@@ -25,8 +25,20 @@ async function main(): Promise<void> {
   const startup = resolveStartupConfiguration();
   const runtime = startup.runtime;
   const integration = resolveIntegrationConfiguration();
+  const otel = resolveOtelConfiguration({
+    ...process.env,
+    ACP_OTEL_SERVICE_NAME: process.env.ACP_OTEL_SERVICE_NAME ?? "acp-worker"
+  });
 
   try {
+    initializeOpenTelemetry(otel);
+    if (otel.enabled) {
+      startupLogger.info("OpenTelemetry tracing enabled", {
+        serviceName: otel.serviceName,
+        endpoint: otel.endpoint
+      });
+    }
+
     startupLogger.info("startup configuration resolved", {
       appConfigPath: startup.appConfigPath,
       appConfigPresent: startup.appConfigPresent,

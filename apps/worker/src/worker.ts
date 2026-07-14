@@ -14,7 +14,7 @@ import {
   adapterPollQueueName
 } from "@acp/worker-queues";
 import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
-import { createConsoleLogger, getProcessMetrics, startMetricsServer, ACP_METRICS, type StructuredLogger } from "@acp/observability";
+import { createConsoleLogger, getProcessMetrics, startMetricsServer, ACP_METRICS, shutdownOpenTelemetry, withSpan, type StructuredLogger } from "@acp/observability";
 import { processRunTask } from "./processors/run-task.processor.ts";
 import { processReviewTask } from "./processors/review-task.processor.ts";
 import { processSyncEventsTask } from "./processors/sync-events.processor.ts";
@@ -78,43 +78,94 @@ export async function startWorker(redisUrl: string): Promise<void> {
 
   const runTaskWorker = new Worker(
     runTaskQueueName,
-    (job) => processRunTask(job, runProjectionStore, adapterRunRecordStore, redis, createJobLogger(logger, runTaskQueueName, job.id, job.data)),
+    (job) =>
+      withSpan(
+        "bullmq.run-task",
+        {
+          queue: runTaskQueueName,
+          jobId: job.id ?? "unknown",
+          runId: job.data.runId ?? "unknown",
+          taskId: job.data.taskId ?? "unknown"
+        },
+        () =>
+          processRunTask(
+            job,
+            runProjectionStore,
+            adapterRunRecordStore,
+            redis,
+            createJobLogger(logger, runTaskQueueName, job.id, job.data)
+          )
+      ),
     { connection: bullMqConnection }
   );
-  const reviewTaskWorker = new Worker(reviewTaskQueueName, processReviewTask, { connection: bullMqConnection });
+  const reviewTaskWorker = new Worker(
+    reviewTaskQueueName,
+    (job) =>
+      withSpan("bullmq.review-task", { queue: reviewTaskQueueName, jobId: job.id ?? "unknown" }, () =>
+        processReviewTask(job)
+      ),
+    { connection: bullMqConnection }
+  );
   const syncEventsWorker = new Worker(
     syncEventsQueueName,
     (job) =>
-      processSyncEventsTask(
-        job,
-        runProjectionStore,
-        adapterRunRecordStore,
-        redis,
-        createJobLogger(logger, syncEventsQueueName, job.id, job.data)
+      withSpan(
+        "bullmq.sync-events",
+        {
+          queue: syncEventsQueueName,
+          jobId: job.id ?? "unknown",
+          runId: job.data.runId ?? "unknown"
+        },
+        () =>
+          processSyncEventsTask(
+            job,
+            runProjectionStore,
+            adapterRunRecordStore,
+            redis,
+            createJobLogger(logger, syncEventsQueueName, job.id, job.data)
+          )
       ),
     { connection: bullMqConnection }
   );
   const remediationWorker = new Worker(
     remediationQueueName,
     (job) =>
-      processRemediationTask(
-        job,
-        runProjectionStore,
-        adapterRunRecordStore,
-        redis,
-        createJobLogger(logger, remediationQueueName, job.id, job.data)
+      withSpan(
+        "bullmq.remediation",
+        {
+          queue: remediationQueueName,
+          jobId: job.id ?? "unknown",
+          runId: job.data.runId ?? "unknown"
+        },
+        () =>
+          processRemediationTask(
+            job,
+            runProjectionStore,
+            adapterRunRecordStore,
+            redis,
+            createJobLogger(logger, remediationQueueName, job.id, job.data)
+          )
       ),
     { connection: bullMqConnection }
   );
   const adapterPollWorker = new Worker(
     adapterPollQueueName,
     (job) =>
-      processAdapterPoll(
-        job,
-        runProjectionStore,
-        adapterRunRecordStore,
-        redis,
-        createJobLogger(logger, adapterPollQueueName, job.id, job.data)
+      withSpan(
+        "bullmq.adapter-poll",
+        {
+          queue: adapterPollQueueName,
+          jobId: job.id ?? "unknown",
+          runId: job.data.runId ?? "unknown"
+        },
+        () =>
+          processAdapterPoll(
+            job,
+            runProjectionStore,
+            adapterRunRecordStore,
+            redis,
+            createJobLogger(logger, adapterPollQueueName, job.id, job.data)
+          )
       ),
     { connection: bullMqConnection }
   );
@@ -180,6 +231,7 @@ export async function startWorker(redisUrl: string): Promise<void> {
     await remediationQueueEvents.close();
     await adapterPollQueueEvents.close();
     await redis.quit();
+    await shutdownOpenTelemetry();
     process.exit(0);
   });
 }

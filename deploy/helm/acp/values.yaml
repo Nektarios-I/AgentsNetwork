@@ -20,7 +20,12 @@ serviceMonitor:
 
 redis:
   enabled: true
+  externalUrl: ""
   storage: 1Gi
+
+otel:
+  enabled: false
+  endpoint: http://otel-collector:4318
 
 config:
   logFormat: json
