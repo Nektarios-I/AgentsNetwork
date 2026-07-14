@@ -124,6 +124,7 @@ Full policy YAML is enforced at review gate and next-action resolution.
 - **A2–A5:** Complete — see `PROJECT_STATE_A5_COMPLETE.md`
 - **A6:** Complete — see `PROJECT_STATE_A6_COMPLETE.md`
 - **A7:** Complete — Cursor agent adapter, see `A7_PLANNING.md`
+- **A8:** Complete — async adapter polling, see `A8_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
 
 ## Quick validation
 

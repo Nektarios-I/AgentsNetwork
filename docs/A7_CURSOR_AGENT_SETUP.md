@@ -19,6 +19,13 @@ ACP_CURSOR_RUNTIME=local
 
 # Local runtime workspace root (default: process.cwd())
 ACP_CURSOR_WORKSPACE=C:\path\to\YourRepo
+
+# Cloud only: auto-create PR when agent finishes
+# ACP_CURSOR_AUTO_CREATE_PR=true
+
+# Async poll tuning for live cursor-agent completion
+# ACP_ADAPTER_POLL_INTERVAL_MS=5000
+# ACP_ADAPTER_POLL_MAX_ATTEMPTS=120
 ```
 
 ## What each variable enables
@@ -28,6 +35,7 @@ ACP_CURSOR_WORKSPACE=C:\path\to\YourRepo
 | `ACP_CURSOR_API_KEY` | `cursor-agent` runs in **stub** mode | Launches real Cursor SDK agents |
 | `ACP_CURSOR_RUNTIME=cloud` | Uses local `cwd` workspace | Runs on Cursor cloud VM against cloned repo |
 | `ACP_CURSOR_WORKSPACE` | Uses worker process `cwd` | Pins local agent workspace root |
+| `ACP_CURSOR_AUTO_CREATE_PR` | No automatic PR | Cloud agent opens PR on completion |
 
 ## Submit a task with cursor-agent
 

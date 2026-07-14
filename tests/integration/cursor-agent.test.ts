@@ -17,6 +17,7 @@ describe("cursor-agent adapter", () => {
 
     expect(config.cursor.mode).toBe("stub");
     expect(config.cursor.runtime).toBe("local");
+    expect(config.cursor.autoCreatePr).toBe(false);
   });
 
   it("switches to live mode when ACP_CURSOR_API_KEY is set", () => {

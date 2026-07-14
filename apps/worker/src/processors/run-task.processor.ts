@@ -9,11 +9,12 @@ import { buildRemediationInstructions, orchestrateRun } from "@acp/orchestrator"
 import type { NextAction } from "@acp/orchestrator";
 import { transitionRunState } from "@acp/orchestrator";
 import type { RunProjection, RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
-import { createRemediationQueue, type RunTaskJobData } from "@acp/worker-queues";
+import { createRemediationQueue, createAdapterPollQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger } from "@acp/observability";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { createReviewerFromIntegration, runReview } from "../integration/reviewer.ts";
+import { shouldDeferForAsyncAdapterCompletion } from "../integration/async-adapter.ts";
 
 function projectRunState(nextAction: NextAction): Run["state"] {
   switch (nextAction) {
@@ -100,7 +101,11 @@ async function executeAdapterCycle(
   status: AdapterStatusResult;
   references: string[];
 }> {
-  if (existing?.adapterRunId && existing.run.currentAttempt > 0) {
+  const adapterPollCompleted = Boolean(
+    (existing?.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt
+  );
+
+  if (existing?.adapterRunId && (existing.run.currentAttempt > 0 || adapterPollCompleted)) {
     const adapterRunId = existing.adapterRunId;
     return {
       submission: {
@@ -162,7 +167,11 @@ export async function processRunTask(
     cursorMode: integration.cursor.mode,
     adapterId: task.workerAdapterId,
     attempt: existing?.run.currentAttempt ?? 0,
-    isRerun: Boolean(existing && existing.run.currentAttempt > 0)
+    isRerun: Boolean(
+      existing?.adapterRunId &&
+        (existing.run.currentAttempt > 0 ||
+          (existing.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt)
+    )
   });
 
   const { adapter, manifest: adapterManifest } = await resolveWorkerAdapter(task.workerAdapterId, integration, {
@@ -174,7 +183,7 @@ export async function processRunTask(
 
   if (run.state === "queued") {
     run.state = transitionRunState(run.state, "submitted");
-  } else if (run.state === "remediation_requested" || run.state === "running") {
+  } else if (run.state === "remediation_requested" || run.state === "running" || run.state === "collecting_evidence") {
     run.state = "running";
   }
 
@@ -213,6 +222,90 @@ export async function processRunTask(
       : undefined,
     issueUrl: adapterSubmissionResult.externalIds?.github_issue_url
   });
+
+  const isRerunAfterPoll = Boolean(
+    existing?.adapterRunId &&
+      (existing.run.currentAttempt > 0 ||
+        (existing.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt)
+  );
+
+  if (
+    shouldDeferForAsyncAdapterCompletion({
+      adapterId: adapterManifest.id,
+      integration,
+      status: adapterStatusResult,
+      isRerun: isRerunAfterPoll
+    })
+  ) {
+    const deferredAt = new Date().toISOString();
+    const waitingRun: Run = {
+      ...run,
+      state: "waiting_for_external_event",
+      updatedAt: deferredAt,
+      metadata: {
+        ...run.metadata,
+        adapterSubmissionResult: {
+          adapterRunId: adapterSubmissionResult.adapterRunId,
+          state: adapterSubmissionResult.state,
+          externalIds: adapterSubmissionResult.externalIds,
+          initiatedAt: adapterSubmissionResult.metadata?.initiatedAt,
+          isSynchronous: adapterSubmissionResult.isSynchronous
+        },
+        adapterStatusResult,
+        adapterReferences
+      }
+    };
+
+    const waitingEvent: Event = {
+      id: `event-${runId}-waiting-for-adapter-${run.currentAttempt}`,
+      runId,
+      taskId,
+      type: "run_waiting_for_external_event",
+      occurredAt: deferredAt,
+      source: "worker",
+      payload: {
+        adapterRunId: adapterSubmissionResult.adapterRunId,
+        adapterId: adapterManifest.id,
+        adapterState: adapterStatusResult.state
+      }
+    };
+
+    const projectionBeforeDefer = await runProjectionStore.findByRunId(runId);
+    await runProjectionStore.save({
+      run: waitingRun,
+      adapterRunId: adapterSubmissionResult.adapterRunId,
+      evidenceBundleId: "",
+      evidenceLevel: "minimal",
+      nextAction: "retry",
+      workerSummary: `Waiting for ${adapterManifest.id} to finish (${adapterStatusResult.state}).`,
+      events: [...(projectionBeforeDefer?.events ?? []), waitingEvent],
+      updatedAt: deferredAt
+    });
+
+    const adapterPollQueue = createAdapterPollQueue(redis);
+    await adapterPollQueue.add(
+      "adapter-poll",
+      {
+        runId,
+        taskId,
+        task,
+        adapterRunId: adapterSubmissionResult.adapterRunId,
+        adapterId: adapterManifest.id,
+        pollAttempt: 1
+      },
+      {
+        jobId: `adapter-poll-${runId}-1`,
+        delay: Number.parseInt(process.env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10)
+      }
+    );
+
+    log.info("async adapter completion deferred to adapter-poll queue", {
+      adapterRunId: adapterSubmissionResult.adapterRunId,
+      adapterState: adapterStatusResult.state
+    });
+
+    return { runId, status: "adapter_poll_scheduled" };
+  }
 
   run.metadata = {
     ...run.metadata,

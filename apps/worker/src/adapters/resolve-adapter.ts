@@ -80,6 +80,7 @@ export async function resolveWorkerAdapter(
       model: integration.cursor.model,
       runtime: integration.cursor.runtime,
       workspaceRoot: integration.cursor.workspaceRoot,
+      autoCreatePr: integration.cursor.autoCreatePr,
       recordStore: options.adapterRunRecordStore
     });
 

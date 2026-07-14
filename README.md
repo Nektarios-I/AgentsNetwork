@@ -39,14 +39,14 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A8+ — async Cursor completion, cloud PR automation, production deployment.
+**Next:** A9+ — Kubernetes manifests, metrics export, webhook-driven completion.
 
-| A7 deliverable | What you get |
+| A8 deliverable | What you get |
 |----------------|--------------|
-| Cursor adapter | `cursor-agent` worker adapter via `@cursor/sdk` |
-| Stub/live | `ACP_CURSOR_API_KEY` auto-switching |
-| Runtimes | Local workspace or cloud repo |
-| Remediation | `Agent.resume` for follow-up instructions |
+| Async polling | `adapter-poll` queue for live Cursor/Copilot completion |
+| Deferral | Review waits until external agent finishes |
+| Cloud PR | `ACP_CURSOR_AUTO_CREATE_PR` option |
+| Production | `/ready` + [DEPLOYMENT.md](DEPLOYMENT.md) |
 
 ## Common Commands
 

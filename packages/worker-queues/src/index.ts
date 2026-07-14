@@ -30,6 +30,15 @@ export interface SyncEventsJobData {
   payload?: Record<string, unknown>;
 }
 
+export interface AdapterPollJobData {
+  runId: string;
+  taskId: string;
+  task: Task;
+  adapterRunId: string;
+  adapterId: string;
+  pollAttempt: number;
+}
+
 export function createRunTaskQueue(connection: RedisClient): Queue<RunTaskJobData> {
   return new Queue<RunTaskJobData>("run-task", { connection });
 }
@@ -46,7 +55,12 @@ export function createRemediationQueue(connection: RedisClient): Queue<Remediati
   return new Queue<RemediationJobData>("remediation", { connection });
 }
 
+export function createAdapterPollQueue(connection: RedisClient): Queue<AdapterPollJobData> {
+  return new Queue<AdapterPollJobData>("adapter-poll", { connection });
+}
+
 export const runTaskQueueName = "run-task";
 export const reviewTaskQueueName = "review-task";
 export const syncEventsQueueName = "sync-events";
 export const remediationQueueName = "remediation";
+export const adapterPollQueueName = "adapter-poll";

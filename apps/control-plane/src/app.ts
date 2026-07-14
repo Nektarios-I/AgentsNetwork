@@ -8,7 +8,7 @@ import type { DependencyContainer } from "./server/dependency-container.ts";
 export function createApp(dependencies: DependencyContainer) {
   const app = Fastify({ logger: true });
 
-  registerHealthRoutes(app);
+  registerHealthRoutes(app, dependencies);
   registerTasksRoutes(app, dependencies);
   registerRunsRoutes(app, dependencies);
   registerWebhooksRoutes(app, dependencies);

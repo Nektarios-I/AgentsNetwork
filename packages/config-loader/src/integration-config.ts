@@ -27,6 +27,9 @@ export interface CursorIntegrationConfig {
   model: string;
   runtime: "local" | "cloud";
   workspaceRoot?: string;
+  autoCreatePr: boolean;
+  pollIntervalMs: number;
+  pollMaxAttempts: number;
 }
 
 export interface ResolvedIntegrationConfiguration {
@@ -94,7 +97,10 @@ export function resolveIntegrationConfiguration(
       apiKey: cursorApiKey,
       model: env.ACP_CURSOR_MODEL ?? "composer-2.5",
       runtime: env.ACP_CURSOR_RUNTIME === "cloud" ? "cloud" : "local",
-      workspaceRoot: env.ACP_CURSOR_WORKSPACE?.trim() || env.ACP_WORKSPACE_ROOT?.trim()
+      workspaceRoot: env.ACP_CURSOR_WORKSPACE?.trim() || env.ACP_WORKSPACE_ROOT?.trim(),
+      autoCreatePr: (env.ACP_CURSOR_AUTO_CREATE_PR ?? "false").toLowerCase() === "true",
+      pollIntervalMs: Number.parseInt(env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10),
+      pollMaxAttempts: Number.parseInt(env.ACP_ADAPTER_POLL_MAX_ATTEMPTS ?? "120", 10)
     }
   };
 }

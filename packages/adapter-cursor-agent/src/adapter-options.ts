@@ -9,6 +9,7 @@ export interface CursorAgentAdapterOptions {
   model?: string;
   runtime?: CursorAgentRuntime;
   workspaceRoot?: string;
+  autoCreatePr?: boolean;
   recordStore?: AdapterRunRecordStore;
 }
 
@@ -19,6 +20,7 @@ export interface CursorRunRecord {
   runtime?: CursorAgentRuntime;
   workspaceRoot?: string;
   repoSlug?: string;
+  pullRequestUrl?: string;
   state?: string;
   lastFollowupAt?: string;
   lastFollowupMode?: "live" | "stub";

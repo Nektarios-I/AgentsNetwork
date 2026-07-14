@@ -82,7 +82,8 @@ export class CursorAgentAdapter implements AgentAdapter {
         model: this.options.model,
         runtime,
         cwd: workspaceRoot,
-        repoSlug
+        repoSlug,
+        autoCreatePr: this.options.autoCreatePr
       });
 
       const record: CursorRunRecord = {
@@ -154,7 +155,7 @@ export class CursorAgentAdapter implements AgentAdapter {
       record.cursorRunId &&
       record.runtime
     ) {
-      const status = await getCursorRunStatus({
+      const statusResult = await getCursorRunStatus({
         apiKey: this.options.apiKey,
         agentId: record.cursorAgentId,
         runId: record.cursorRunId,
@@ -162,12 +163,15 @@ export class CursorAgentAdapter implements AgentAdapter {
         cwd: record.workspaceRoot
       });
 
-      record.state = status;
+      record.state = statusResult.status;
+      if (statusResult.pullRequestUrl) {
+        record.pullRequestUrl = statusResult.pullRequestUrl;
+      }
       await this.persistRecord(record);
 
       return {
-        state: mapCursorStatusToAdapterState(status),
-        summary: `Cursor run ${record.cursorRunId} (${status})`
+        state: mapCursorStatusToAdapterState(statusResult.status),
+        summary: `Cursor run ${record.cursorRunId} (${statusResult.status})`
       };
     }
 
@@ -189,6 +193,10 @@ export class CursorAgentAdapter implements AgentAdapter {
       references.push(`cursor:run:${record.cursorRunId}`);
     }
 
+    if (record?.pullRequestUrl) {
+      references.push(record.pullRequestUrl);
+    }
+
     return references;
   }
 
@@ -204,11 +212,15 @@ export class CursorAgentAdapter implements AgentAdapter {
         model: this.options.model,
         runtime: record.runtime,
         cwd: record.workspaceRoot,
-        repoSlug: record.repoSlug
+        repoSlug: record.repoSlug,
+        autoCreatePr: this.options.autoCreatePr
       });
 
       record.cursorRunId = followup.runId;
       record.state = followup.status;
+      if (followup.pullRequestUrl) {
+        record.pullRequestUrl = followup.pullRequestUrl;
+      }
       record.lastFollowupAt = new Date().toISOString();
       record.lastFollowupMode = "live";
       record.lastFollowupPreview = body.slice(0, 200);

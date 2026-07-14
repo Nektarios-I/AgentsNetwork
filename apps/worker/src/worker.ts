@@ -6,10 +6,12 @@ import {
   createReviewTaskQueue,
   createSyncEventsQueue,
   createRemediationQueue,
+  createAdapterPollQueue,
   runTaskQueueName,
   reviewTaskQueueName,
   syncEventsQueueName,
-  remediationQueueName
+  remediationQueueName,
+  adapterPollQueueName
 } from "@acp/worker-queues";
 import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
 import { createConsoleLogger, type StructuredLogger } from "@acp/observability";
@@ -17,6 +19,7 @@ import { processRunTask } from "./processors/run-task.processor.ts";
 import { processReviewTask } from "./processors/review-task.processor.ts";
 import { processSyncEventsTask } from "./processors/sync-events.processor.ts";
 import { processRemediationTask } from "./processors/remediation.processor.ts";
+import { processAdapterPoll } from "./processors/adapter-poll.processor.ts";
 
 const require = createRequire(import.meta.url);
 const Redis = require("ioredis") as typeof import("ioredis").default;
@@ -65,11 +68,13 @@ export async function startWorker(redisUrl: string): Promise<void> {
   const reviewTaskQueueEvents = new QueueEvents(reviewTaskQueueName, { connection: bullMqConnection });
   const syncEventsQueueEvents = new QueueEvents(syncEventsQueueName, { connection: bullMqConnection });
   const remediationQueueEvents = new QueueEvents(remediationQueueName, { connection: bullMqConnection });
+  const adapterPollQueueEvents = new QueueEvents(adapterPollQueueName, { connection: bullMqConnection });
 
   createRunTaskQueue(redis);
   createReviewTaskQueue(redis);
   createSyncEventsQueue(redis);
   createRemediationQueue(redis);
+  createAdapterPollQueue(redis);
 
   const runTaskWorker = new Worker(
     runTaskQueueName,
@@ -100,6 +105,18 @@ export async function startWorker(redisUrl: string): Promise<void> {
       ),
     { connection: bullMqConnection }
   );
+  const adapterPollWorker = new Worker(
+    adapterPollQueueName,
+    (job) =>
+      processAdapterPoll(
+        job,
+        runProjectionStore,
+        adapterRunRecordStore,
+        redis,
+        createJobLogger(logger, adapterPollQueueName, job.id, job.data)
+      ),
+    { connection: bullMqConnection }
+  );
 
   runTaskWorker.on("completed", (job) => {
     createJobLogger(logger, runTaskQueueName, job.id, job.data).info("run-task job completed");
@@ -117,11 +134,16 @@ export async function startWorker(redisUrl: string): Promise<void> {
     createJobLogger(logger, remediationQueueName, job.id).info("remediation job completed");
   });
 
+  adapterPollWorker.on("completed", (job) => {
+    createJobLogger(logger, adapterPollQueueName, job.id).info("adapter-poll job completed");
+  });
+
   for (const [name, events] of [
     [runTaskQueueName, runTaskQueueEvents],
     [reviewTaskQueueName, reviewTaskQueueEvents],
     [syncEventsQueueName, syncEventsQueueEvents],
-    [remediationQueueName, remediationQueueEvents]
+    [remediationQueueName, remediationQueueEvents],
+    [adapterPollQueueName, adapterPollQueueEvents]
   ] as const) {
     events.on("failed", ({ jobId, failedReason }) => {
       createJobLogger(logger, name, jobId).error("queue job failed", { failedReason });
@@ -129,7 +151,7 @@ export async function startWorker(redisUrl: string): Promise<void> {
   }
 
   logger.info("ready to process queues", {
-    queues: [runTaskQueueName, reviewTaskQueueName, syncEventsQueueName, remediationQueueName]
+    queues: [runTaskQueueName, reviewTaskQueueName, syncEventsQueueName, remediationQueueName, adapterPollQueueName]
   });
 
   process.on("SIGTERM", async () => {
@@ -138,10 +160,12 @@ export async function startWorker(redisUrl: string): Promise<void> {
     await reviewTaskWorker.close();
     await syncEventsWorker.close();
     await remediationWorker.close();
+    await adapterPollWorker.close();
     await runTaskQueueEvents.close();
     await reviewTaskQueueEvents.close();
     await syncEventsQueueEvents.close();
     await remediationQueueEvents.close();
+    await adapterPollQueueEvents.close();
     await redis.quit();
     process.exit(0);
   });
