@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acp-worker
+  namespace: agent-control-plane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: acp-worker
+  template:
+    metadata:
+      labels:
+        app: acp-worker
+    spec:
+      containers:
+        - name: worker
+          image: acp/worker:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 9100
+              name: metrics
+          envFrom:
+            - configMapRef:
+                name: acp-config
+            - secretRef:
+                name: acp-secrets
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 9100
+            initialDelaySeconds: 5
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: acp-worker-metrics
+  namespace: agent-control-plane
+spec:
+  selector:
+    app: acp-worker
+  ports:
+    - port: 9100
+      targetPort: 9100
+      name: metrics

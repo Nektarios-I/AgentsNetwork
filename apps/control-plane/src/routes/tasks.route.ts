@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { TaskSchema, type Event, type Task, type Run } from "@acp/contracts";
 import { createRunTaskQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { DependencyContainer } from "../server/dependency-container.ts";
+import { ACP_METRICS } from "@acp/observability";
 
 function createRun(task: Task): Run {
   const now = new Date().toISOString();
@@ -108,6 +109,8 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
       adapterId: task.workerAdapterId,
       runState: run.state
     });
+
+    dependencies.metrics.incrementCounter(ACP_METRICS.tasksSubmitted);
 
     reply.code(201);
     return { taskId: task.id, runId: run.id };

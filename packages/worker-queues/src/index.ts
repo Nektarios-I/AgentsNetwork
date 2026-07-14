@@ -28,6 +28,7 @@ export interface SyncEventsJobData {
   eventType?: string;
   action?: string;
   payload?: Record<string, unknown>;
+  task?: Task;
 }
 
 export interface AdapterPollJobData {

@@ -11,7 +11,7 @@ import { transitionRunState } from "@acp/orchestrator";
 import type { RunProjection, RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
 import { createRemediationQueue, createAdapterPollQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { StructuredLogger } from "@acp/observability";
-import { createConsoleLogger } from "@acp/observability";
+import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observability";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { createReviewerFromIntegration, runReview } from "../integration/reviewer.ts";
 import { shouldDeferForAsyncAdapterCompletion } from "../integration/async-adapter.ts";
@@ -304,6 +304,8 @@ export async function processRunTask(
       adapterState: adapterStatusResult.state
     });
 
+    getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollScheduled);
+
     return { runId, status: "adapter_poll_scheduled" };
   }
 
@@ -443,7 +445,15 @@ export async function processRunTask(
     });
 
     log.info("remediation job queued", { adapterRunId: adapterSubmissionResult.adapterRunId });
+    getProcessMetrics().incrementCounter(ACP_METRICS.remediationQueued);
     return { runId, status: "remediation_queued", decision: decision.nextAction };
+  }
+
+  getProcessMetrics().incrementCounter(ACP_METRICS.runTaskJobs);
+  if (decision.nextAction === "complete") {
+    getProcessMetrics().incrementCounter(ACP_METRICS.runsCompleted);
+  } else if (decision.nextAction === "escalate") {
+    getProcessMetrics().incrementCounter(ACP_METRICS.runsEscalated);
   }
 
   return {
@@ -498,6 +508,8 @@ export async function processRunTask(
       events: [...(failedProjection?.events ?? []), failureEvent],
       updatedAt: failedAt
     });
+
+    getProcessMetrics().incrementCounter(ACP_METRICS.runsFailed);
 
     throw error;
   }

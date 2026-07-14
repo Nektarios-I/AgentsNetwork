@@ -9,6 +9,7 @@
     "typecheck": "pnpm --dir ../.. exec tsc -p apps/control-plane/tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@acp/adapter-cursor-agent": "workspace:*",
     "@acp/contracts": "workspace:*",
     "@acp/config-loader": "workspace:*",
     "@acp/github-integration": "workspace:*",

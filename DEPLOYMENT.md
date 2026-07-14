@@ -59,9 +59,43 @@ ACP_CURSOR_API_KEY=cursor_...
 
 Cloud runs use `owner/name` from task `targetRepository` as the repo slug.
 
-## CI
+## Metrics (A9)
 
-GitHub Actions runs `bootstrap` + Redis-backed e2e. See `.github/workflows/ci.yml`.
+| Endpoint | Service |
+|----------|---------|
+| `GET /metrics` | control-plane (port 3000) |
+| `GET /metrics` | worker when `ACP_METRICS_PORT=9100` |
+
+Key counters: `acp_tasks_submitted_total`, `acp_runs_completed_total`, `acp_adapter_poll_*`, `acp_webhooks_*`.
+
+## Cursor webhook completion (A9)
+
+POST terminal status to `/webhooks/cursor` to resume runs without waiting for poll timeout.
+
+```env
+ACP_CURSOR_WEBHOOK_SECRET=your-secret
+```
+
+Payload must include `runId` and `status` (`finished`, `error`, etc.).
+
+## Kubernetes (A9)
+
+```bash
+kubectl apply -f deploy/kubernetes/namespace.yaml
+kubectl apply -f deploy/kubernetes/configmap.yaml
+kubectl apply -f deploy/kubernetes/secret.example.yaml  # edit secrets first
+kubectl apply -f deploy/kubernetes/redis.yaml
+kubectl apply -f deploy/kubernetes/control-plane.yaml
+kubectl apply -f deploy/kubernetes/worker.yaml
+```
+
+Build/push `acp/control-plane:latest` and `acp/worker:latest` images before deploy.
+
+## Optional OpenTelemetry collector
+
+```bash
+docker compose --profile observability up -d
+```
 
 ## Recommended next production steps
 

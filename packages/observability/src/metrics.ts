@@ -6,6 +6,7 @@ export interface CounterMetric {
 export interface MetricRegistry {
   incrementCounter(name: string, value?: number): void;
   getCounter(name: string): number;
+  listCounters(): CounterMetric[];
 }
 
 export function createInMemoryMetricRegistry(): MetricRegistry {
@@ -17,6 +18,11 @@ export function createInMemoryMetricRegistry(): MetricRegistry {
     },
     getCounter(name: string) {
       return counters.get(name) ?? 0;
+    },
+    listCounters() {
+      return [...counters.entries()]
+        .map(([name, value]) => ({ name, value }))
+        .sort((left, right) => left.name.localeCompare(right.name));
     }
   };
 }

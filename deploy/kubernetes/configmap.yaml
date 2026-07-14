@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: acp-config
+  namespace: agent-control-plane
+data:
+  ACP_HTTP_HOST: "0.0.0.0"
+  ACP_HTTP_PORT: "3000"
+  ACP_REDIS_URL: "redis://acp-redis:6379"
+  ACP_LOG_FORMAT: "json"
+  ACP_CONFIG_PATH: "/app/config/app.config.yaml"
+  ACP_ADAPTER_POLL_INTERVAL_MS: "5000"
+  ACP_ADAPTER_POLL_MAX_ATTEMPTS: "120"
+  ACP_METRICS_PORT: "9100"
+  ACP_METRICS_HOST: "0.0.0.0"

@@ -14,7 +14,7 @@ import {
   adapterPollQueueName
 } from "@acp/worker-queues";
 import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
-import { createConsoleLogger, type StructuredLogger } from "@acp/observability";
+import { createConsoleLogger, getProcessMetrics, startMetricsServer, ACP_METRICS, type StructuredLogger } from "@acp/observability";
 import { processRunTask } from "./processors/run-task.processor.ts";
 import { processReviewTask } from "./processors/review-task.processor.ts";
 import { processSyncEventsTask } from "./processors/sync-events.processor.ts";
@@ -89,6 +89,7 @@ export async function startWorker(redisUrl: string): Promise<void> {
         job,
         runProjectionStore,
         adapterRunRecordStore,
+        redis,
         createJobLogger(logger, syncEventsQueueName, job.id, job.data)
       ),
     { connection: bullMqConnection }
@@ -153,6 +154,18 @@ export async function startWorker(redisUrl: string): Promise<void> {
   logger.info("ready to process queues", {
     queues: [runTaskQueueName, reviewTaskQueueName, syncEventsQueueName, remediationQueueName, adapterPollQueueName]
   });
+
+  const metricsPort = Number.parseInt(process.env.ACP_METRICS_PORT ?? "0", 10);
+  if (metricsPort > 0) {
+    const metricsHost = process.env.ACP_METRICS_HOST ?? "127.0.0.1";
+    startMetricsServer({
+      host: metricsHost,
+      port: metricsPort,
+      service: "worker",
+      registry: getProcessMetrics()
+    });
+    logger.info("metrics server listening", { host: metricsHost, port: metricsPort, path: "/metrics" });
+  }
 
   process.on("SIGTERM", async () => {
     logger.info("shutting down");

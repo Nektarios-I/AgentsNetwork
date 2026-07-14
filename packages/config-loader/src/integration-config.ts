@@ -28,6 +28,8 @@ export interface CursorIntegrationConfig {
   runtime: "local" | "cloud";
   workspaceRoot?: string;
   autoCreatePr: boolean;
+  webhookSecret?: string;
+  allowUnsignedWebhooks: boolean;
   pollIntervalMs: number;
   pollMaxAttempts: number;
 }
@@ -66,6 +68,7 @@ export function resolveIntegrationConfiguration(
   const webhookSecret = env.ACP_GITHUB_WEBHOOK_SECRET?.trim();
   const perplexityApiKey = env.ACP_PERPLEXITY_API_KEY?.trim();
   const cursorApiKey = env.ACP_CURSOR_API_KEY?.trim();
+  const cursorWebhookSecret = env.ACP_CURSOR_WEBHOOK_SECRET?.trim();
 
   const hasPatAuth = isTruthy(githubToken);
   const hasAppAuth = isTruthy(appId) && isTruthy(privateKey) && isTruthy(installationId);
@@ -99,6 +102,10 @@ export function resolveIntegrationConfiguration(
       runtime: env.ACP_CURSOR_RUNTIME === "cloud" ? "cloud" : "local",
       workspaceRoot: env.ACP_CURSOR_WORKSPACE?.trim() || env.ACP_WORKSPACE_ROOT?.trim(),
       autoCreatePr: (env.ACP_CURSOR_AUTO_CREATE_PR ?? "false").toLowerCase() === "true",
+      webhookSecret: cursorWebhookSecret,
+      allowUnsignedWebhooks: isTruthy(cursorWebhookSecret)
+        ? false
+        : allowsUnsignedWebhooks(env),
       pollIntervalMs: Number.parseInt(env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10),
       pollMaxAttempts: Number.parseInt(env.ACP_ADAPTER_POLL_MAX_ATTEMPTS ?? "120", 10)
     }

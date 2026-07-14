@@ -26,6 +26,9 @@ ACP_CURSOR_WORKSPACE=C:\path\to\YourRepo
 # Async poll tuning for live cursor-agent completion
 # ACP_ADAPTER_POLL_INTERVAL_MS=5000
 # ACP_ADAPTER_POLL_MAX_ATTEMPTS=120
+
+# Webhook fast-path (POST /webhooks/cursor when agent finishes)
+# ACP_CURSOR_WEBHOOK_SECRET=
 ```
 
 ## What each variable enables

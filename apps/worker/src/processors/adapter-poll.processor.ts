@@ -5,7 +5,7 @@ import type { AdapterPollJobData, RunTaskJobData } from "@acp/worker-queues";
 import { createAdapterPollQueue, createRunTaskQueue } from "@acp/worker-queues";
 import type { AdapterRunRecordStore, RunProjectionStore } from "@acp/persistence";
 import type { StructuredLogger } from "@acp/observability";
-import { createConsoleLogger } from "@acp/observability";
+import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observability";
 import { resolveIntegrationConfiguration } from "@acp/config-loader";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { isTerminalAdapterStatus } from "../integration/async-adapter.ts";
@@ -42,6 +42,12 @@ export async function processAdapterPoll(
 
   if (!projection) {
     throw new Error(`Adapter poll received for run ${runId} without a projection.`);
+  }
+
+  const completedAt = (projection.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt;
+  if (completedAt) {
+    log.info("adapter poll skipped; completion already recorded", { adapterRunId, completedAt });
+    return { runId, status: "adapter_poll_already_completed" };
   }
 
   const { adapter } = await resolveWorkerAdapter(adapterId, integration, { adapterRunRecordStore });
@@ -105,6 +111,7 @@ export async function processAdapterPoll(
     );
 
     log.info("adapter poll completed; run-task re-queued", { adapterState: status.state });
+    getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollCompleted);
     return { runId, status: "adapter_poll_completed" };
   }
 
@@ -148,6 +155,7 @@ export async function processAdapterPoll(
     });
 
     log.warn("adapter poll timed out", { pollAttempt, maxAttempts });
+    getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollTimedOut);
     return { runId, status: "adapter_poll_timed_out" };
   }
 

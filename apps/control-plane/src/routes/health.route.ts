@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { DependencyContainer } from "../server/dependency-container.ts";
+import { renderPrometheusMetrics } from "@acp/observability";
 
 export function registerHealthRoutes(app: FastifyInstance, dependencies?: DependencyContainer): void {
   app.get("/health", async () => ({
@@ -36,5 +37,15 @@ export function registerHealthRoutes(app: FastifyInstance, dependencies?: Depend
         timestamp: new Date().toISOString()
       };
     }
+  });
+
+  app.get("/metrics", async (_request, reply) => {
+    if (!dependencies?.metrics) {
+      reply.code(503);
+      return "metrics unavailable";
+    }
+
+    reply.header("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+    return renderPrometheusMetrics(dependencies.metrics, "control-plane");
   });
 }

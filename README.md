@@ -39,14 +39,14 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A9+ — Kubernetes manifests, metrics export, webhook-driven completion.
+**Next:** A10+ — container images, Helm chart, full OTEL SDK instrumentation.
 
-| A8 deliverable | What you get |
+| A9 deliverable | What you get |
 |----------------|--------------|
-| Async polling | `adapter-poll` queue for live Cursor/Copilot completion |
-| Deferral | Review waits until external agent finishes |
-| Cloud PR | `ACP_CURSOR_AUTO_CREATE_PR` option |
-| Production | `/ready` + [DEPLOYMENT.md](DEPLOYMENT.md) |
+| Prometheus | `/metrics` on control-plane + optional worker port |
+| Kubernetes | `deploy/kubernetes/` manifests |
+| Cursor webhook | `POST /webhooks/cursor` fast-path completion |
+| OTEL profile | `docker compose --profile observability` |
 
 ## Common Commands
 

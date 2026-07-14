@@ -17,6 +17,19 @@ services:
     networks:
       - acp-network
 
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.125.0
+    container_name: acp-otel-collector
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./docker/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    networks:
+      - acp-network
+
 volumes:
   redis-data:
 
