@@ -60,6 +60,7 @@ adapters:
   default: "copilot-pr"
   enabled:
     - "copilot-pr"
+    - "cursor-agent"
     - "aider"
     - "claude-code"
     - "gemini-cli"

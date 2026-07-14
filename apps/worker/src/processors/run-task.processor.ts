@@ -152,12 +152,14 @@ export async function processRunTask(
   const existing = await runProjectionStore.findByRunId(runId);
   const integrationModes = {
     github: integration.github.mode,
-    perplexity: integration.perplexity.mode
+    perplexity: integration.perplexity.mode,
+    cursor: integration.cursor.mode
   };
 
   log.info("processing run-task job", {
     githubMode: integration.github.mode,
     perplexityMode: integration.perplexity.mode,
+    cursorMode: integration.cursor.mode,
     adapterId: task.workerAdapterId,
     attempt: existing?.run.currentAttempt ?? 0,
     isRerun: Boolean(existing && existing.run.currentAttempt > 0)
@@ -294,6 +296,7 @@ export async function processRunTask(
         reviewVerdict: reviewDecision.verdict,
         reviewerMode: reviewer.mode,
         githubMode: integration.github.mode,
+        cursorMode: integration.cursor.mode,
         attempt: run.currentAttempt
       }
     }

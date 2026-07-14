@@ -1,0 +1,20 @@
+adapter:
+  id: "cursor-agent"
+  name: "Cursor Agent"
+  version: "0.1.0"
+  mode: "interactive_session"
+  enabled: true
+
+execution:
+  requiresNetwork: true
+  canEditLocalFiles: true
+  canAcceptFollowupInstructions: true
+  canCancelRun: true
+  canResumeRun: true
+  canStreamLogs: true
+
+environment:
+  authEnv:
+    - "ACP_CURSOR_API_KEY"
+  workspaceMode: "local_or_cloud"
+  artifactRoot: ".acp/artifacts/cursor-agent"

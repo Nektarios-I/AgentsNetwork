@@ -32,7 +32,8 @@ async function main(): Promise<void> {
       appConfigPresent: startup.appConfigPresent,
       redisUrl: runtime.redisUrl,
       githubMode: integration.github.mode,
-      perplexityMode: integration.perplexity.mode
+      perplexityMode: integration.perplexity.mode,
+      cursorMode: integration.cursor.mode
     });
 
     if (!startup.appConfigPresent) {

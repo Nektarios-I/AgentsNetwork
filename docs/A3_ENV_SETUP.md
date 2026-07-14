@@ -38,6 +38,7 @@ ACP_PERPLEXITY_MODEL=sonar
 | `ACP_GITHUB_TOKEN` | Copilot adapter runs in **stub** mode (internal IDs only) | Creates real GitHub issues and remediation comments |
 | `ACP_GITHUB_APP_ID` + `ACP_GITHUB_APP_PRIVATE_KEY` + `ACP_GITHUB_APP_INSTALLATION_ID` | Falls back to stub without PAT | Live GitHub via App installation token |
 | `ACP_PERPLEXITY_API_KEY` | Reviewer returns **stub** approve-with-notes | Calls Perplexity API for structured verdict |
+| `ACP_CURSOR_API_KEY` | `cursor-agent` adapter runs in **stub** mode | Launches Cursor SDK agents (local or cloud) |
 | `ACP_GITHUB_WEBHOOK_SECRET` | Dev accepts unsigned webhooks if `ACP_GITHUB_WEBHOOK_ALLOW_UNSIGNED=true` | Verifies `X-Hub-Signature-256` on `/webhooks/github` |
 
 ## Target repo for live GitHub tests

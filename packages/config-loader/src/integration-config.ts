@@ -21,9 +21,18 @@ export interface PerplexityIntegrationConfig {
   baseUrl: string;
 }
 
+export interface CursorIntegrationConfig {
+  mode: IntegrationMode;
+  apiKey?: string;
+  model: string;
+  runtime: "local" | "cloud";
+  workspaceRoot?: string;
+}
+
 export interface ResolvedIntegrationConfiguration {
   github: GitHubIntegrationConfig;
   perplexity: PerplexityIntegrationConfig;
+  cursor: CursorIntegrationConfig;
 }
 
 function isTruthy(value: string | undefined): value is string {
@@ -53,6 +62,7 @@ export function resolveIntegrationConfiguration(
   const installationId = env.ACP_GITHUB_APP_INSTALLATION_ID?.trim();
   const webhookSecret = env.ACP_GITHUB_WEBHOOK_SECRET?.trim();
   const perplexityApiKey = env.ACP_PERPLEXITY_API_KEY?.trim();
+  const cursorApiKey = env.ACP_CURSOR_API_KEY?.trim();
 
   const hasPatAuth = isTruthy(githubToken);
   const hasAppAuth = isTruthy(appId) && isTruthy(privateKey) && isTruthy(installationId);
@@ -78,6 +88,13 @@ export function resolveIntegrationConfiguration(
       apiKey: perplexityApiKey,
       model: env.ACP_PERPLEXITY_MODEL ?? "sonar",
       baseUrl: env.ACP_PERPLEXITY_API_BASE_URL ?? "https://api.perplexity.ai"
+    },
+    cursor: {
+      mode: isTruthy(cursorApiKey) ? "live" : "stub",
+      apiKey: cursorApiKey,
+      model: env.ACP_CURSOR_MODEL ?? "composer-2.5",
+      runtime: env.ACP_CURSOR_RUNTIME === "cloud" ? "cloud" : "local",
+      workspaceRoot: env.ACP_CURSOR_WORKSPACE?.trim() || env.ACP_WORKSPACE_ROOT?.trim()
     }
   };
 }

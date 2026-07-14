@@ -6,6 +6,7 @@ describe("A5 adapters and remediation comments", () => {
   it("lists all registered worker adapters", () => {
     expect(listSupportedAdapters()).toEqual([
       "copilot-pr",
+      "cursor-agent",
       "aider",
       "claude-code",
       "gemini-cli",

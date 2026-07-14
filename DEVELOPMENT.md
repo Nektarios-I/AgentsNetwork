@@ -113,15 +113,17 @@ Integration credentials use **automatic stub/live switching**:
 | `ACP_GITHUB_TOKEN` | Internal adapter IDs only | Real GitHub issue dispatch **and** remediation comments |
 | `ACP_PERPLEXITY_API_KEY` | Stub approve-with-notes review | Perplexity API review |
 | `ACP_GITHUB_WEBHOOK_SECRET` | Unsigned webhooks in dev (default) | Signature verification |
+| `ACP_CURSOR_API_KEY` | Stub cursor-agent | Live Cursor SDK agent runs |
 
-When you are ready to configure secrets, ask the agent for exact values — it will use **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)**.
+When you are ready to configure secrets, ask the agent for exact values — it will use **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)** and **[docs/A7_CURSOR_AGENT_SETUP.md](docs/A7_CURSOR_AGENT_SETUP.md)**.
 
 Full policy YAML is enforced at review gate and next-action resolution.
 
 ## Milestone status
 
 - **A2–A5:** Complete — see `PROJECT_STATE_A5_COMPLETE.md`
-- **A6:** In progress — compatibility hardening, see `A6_PLANNING.md`
+- **A6:** Complete — see `PROJECT_STATE_A6_COMPLETE.md`
+- **A7:** Complete — Cursor agent adapter, see `A7_PLANNING.md`
 
 ## Quick validation
 

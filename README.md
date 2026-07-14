@@ -39,14 +39,14 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A6+ — live Copilot agent dispatch, production deployment, observability export.
+**Next:** A8+ — async Cursor completion, cloud PR automation, production deployment.
 
-| A6 deliverable | What you get |
+| A7 deliverable | What you get |
 |----------------|--------------|
-| Durable adapter state | Redis-backed follow-up records survive restarts |
-| Policy enforcement | `minEvidenceLevel`, blocking issues, policy actions |
-| GitHub App auth | JWT + installation token path (alternative to PAT) |
-| Cross-batch fixes | Early projection seed, PR→follow-up wiring, failure handling |
+| Cursor adapter | `cursor-agent` worker adapter via `@cursor/sdk` |
+| Stub/live | `ACP_CURSOR_API_KEY` auto-switching |
+| Runtimes | Local workspace or cloud repo |
+| Remediation | `Agent.resume` for follow-up instructions |
 
 ## Common Commands
 

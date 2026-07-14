@@ -11,6 +11,7 @@ Actions that **only you** can perform. All A3 code is complete — stub mode wor
 | H3 | Start webhook tunnel (ngrok etc.) | Live GitHub → local webhooks |
 | H4 | Create GitHub PAT or App | Live API access |
 | H5 | Create Perplexity API key | Live reviewer |
+| H6 | Create Cursor API key | Live `cursor-agent` adapter |
 
 **Ask the agent:** *"What env vars do I need?"* → it reads **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)** and gives exact lines to paste.
 
