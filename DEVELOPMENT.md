@@ -105,6 +105,16 @@ At startup, apps call `resolveStartupConfiguration()` from `@acp/config-loader`:
 - Verifies `config/app.config.yaml` exists (or `ACP_CONFIG_PATH`)
 - Logs config path and presence
 
+Integration credentials use **automatic stub/live switching**:
+
+| Variable | Stub (missing) | Live (set) |
+|----------|----------------|------------|
+| `ACP_GITHUB_TOKEN` | Internal adapter IDs only | Real GitHub issue dispatch |
+| `ACP_PERPLEXITY_API_KEY` | Stub approve-with-notes review | Perplexity API review |
+| `ACP_GITHUB_WEBHOOK_SECRET` | Unsigned webhooks in dev (default) | Signature verification |
+
+When you are ready to configure secrets, ask the agent for exact values — it will use **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)**.
+
 Full policy/agent YAML normalization is not yet wired into runtime decisions.
 
 ## Before A3

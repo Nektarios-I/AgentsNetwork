@@ -1,5 +1,5 @@
 import { startWorker } from "./worker.ts";
-import { resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
+import { resolveIntegrationConfiguration, resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
 import { createConsoleLogger } from "@acp/observability";
 
 const startupLogger = createConsoleLogger({ service: "worker", component: "startup" });
@@ -24,12 +24,15 @@ function formatStartupError(error: unknown, runtime: ResolvedRuntimeEnvironment)
 async function main(): Promise<void> {
   const startup = resolveStartupConfiguration();
   const runtime = startup.runtime;
+  const integration = resolveIntegrationConfiguration();
 
   try {
     startupLogger.info("startup configuration resolved", {
       appConfigPath: startup.appConfigPath,
       appConfigPresent: startup.appConfigPresent,
-      redisUrl: runtime.redisUrl
+      redisUrl: runtime.redisUrl,
+      githubMode: integration.github.mode,
+      perplexityMode: integration.perplexity.mode
     });
 
     if (!startup.appConfigPresent) {

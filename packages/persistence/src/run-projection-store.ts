@@ -37,6 +37,37 @@ export class RunProjectionStore {
     return JSON.parse(raw) as RunProjection;
   }
 
+  async appendEvents(
+    runId: string,
+    events: Event[],
+    runPatch?: Partial<Run> & { metadata?: Record<string, unknown> }
+  ): Promise<RunProjection | undefined> {
+    const existing = await this.findByRunId(runId);
+    if (!existing) {
+      return undefined;
+    }
+
+    const mergedMetadata = {
+      ...(existing.run.metadata ?? {}),
+      ...(runPatch?.metadata ?? {})
+    };
+
+    const updated: RunProjection = {
+      ...existing,
+      run: {
+        ...existing.run,
+        ...runPatch,
+        metadata: mergedMetadata,
+        updatedAt: new Date().toISOString()
+      },
+      events: [...existing.events, ...events],
+      updatedAt: new Date().toISOString()
+    };
+
+    await this.save(updated);
+    return updated;
+  }
+
   private key(runId: string): string {
     return `run-projection:${runId}`;
   }

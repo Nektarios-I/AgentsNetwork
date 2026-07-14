@@ -114,4 +114,82 @@ describe("dev stack e2e", () => {
     },
     35_000
   );
+
+  it(
+    "accepts unsigned github webhook and records github-sourced run events",
+    async () => {
+      const taskId = `task-webhook-e2e-${Date.now()}`;
+      const submitResponse = await fetch(`${stack.baseUrl}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: taskId,
+          objective: "Webhook e2e task",
+          targetRepository: { owner: "e2e", name: "sandbox" },
+          workerAdapterId: "copilot-pr",
+          policyProfile: "default-review-policy",
+          evidenceRequirements: [],
+          constraints: [],
+          metadata: {}
+        })
+      });
+
+      expect(submitResponse.status).toBe(201);
+      const submitBody = (await submitResponse.json()) as TaskSubmitResponse;
+
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 20_000) {
+        const statusResponse = await fetch(`${stack.baseUrl}/runs/${encodeURIComponent(submitBody.runId)}`);
+        const run = (await statusResponse.json()) as RunRecord;
+        if (TERMINAL_RUN_STATES.has(run.state)) {
+          break;
+        }
+        await sleep(400);
+      }
+
+      const webhookResponse = await fetch(`${stack.baseUrl}/webhooks/github`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-GitHub-Event": "pull_request",
+          "X-GitHub-Delivery": `delivery-${Date.now()}`
+        },
+        body: JSON.stringify({
+          action: "opened",
+          issue: {
+            body: `Run ID: ${submitBody.runId}`
+          },
+          pull_request: {
+            number: 99,
+            html_url: "https://github.com/e2e/sandbox/pull/99",
+            state: "open",
+            merged: false
+          },
+          repository: {
+            owner: { login: "e2e" },
+            name: "sandbox"
+          }
+        })
+      });
+
+      expect(webhookResponse.status).toBe(200);
+      const webhookBody = (await webhookResponse.json()) as { accepted: boolean; runId: string };
+      expect(webhookBody.accepted).toBe(true);
+      expect(webhookBody.runId).toBe(submitBody.runId);
+
+      const webhookWaitStart = Date.now();
+      let events: RunEvent[] = [];
+      while (Date.now() - webhookWaitStart < 10_000) {
+        const eventsResponse = await fetch(`${stack.baseUrl}/runs/${encodeURIComponent(submitBody.runId)}/events`);
+        events = (await eventsResponse.json()) as RunEvent[];
+        if (events.some((event) => event.source === "github")) {
+          break;
+        }
+        await sleep(400);
+      }
+
+      expect(events.some((event) => event.source === "github")).toBe(true);
+    },
+    45_000
+  );
 });

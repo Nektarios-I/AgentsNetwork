@@ -90,7 +90,7 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
 
     // Enqueue job to worker
     const runTaskQueue = createRunTaskQueue(dependencies.redis);
-    const jobData: RunTaskJobData = { taskId: task.id, runId: run.id };
+    const jobData: RunTaskJobData = { taskId: task.id, runId: run.id, task };
     await runTaskQueue.add("run-task", jobData);
 
     requestLogger.child({ runId: run.id, taskId: task.id }).info("task queued", {

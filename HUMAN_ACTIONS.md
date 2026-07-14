@@ -1,8 +1,26 @@
 # Human-Only Actions Checklist
 
+Actions that **only you** can perform. All A3 code is complete — stub mode works without these; add them when you want live GitHub/Perplexity.
+
+## Only things left for you (A3)
+
+| # | Action | When |
+|---|--------|------|
+| H1 | Copy secrets into `.env` | Ready for live integrations |
+| H2 | Pick GitHub repo (`--owner` / `--repo`) | Live adapter tests |
+| H3 | Start webhook tunnel (ngrok etc.) | Live GitHub → local webhooks |
+| H4 | Create GitHub PAT or App | Live API access |
+| H5 | Create Perplexity API key | Live reviewer |
+
+**Ask the agent:** *"What env vars do I need?"* → it reads **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)** and gives exact lines to paste.
+
+---
+
 Actions that **only you** can perform — agents cannot do these on your behalf. When you ask *"what do I need to do?"*, refer to this file (or ask the agent to read it and give you the exact next steps).
 
 **How to use:** Work top-to-bottom for first-time setup. For A3, jump to the **A3 — External Integrations** section.
+
+**When you ask "what env vars do I need?"** → the agent will read **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)** and give you the exact `.env` block to paste.
 
 ---
 

@@ -1,8 +1,7 @@
 import type { Job } from "bullmq";
-// Import adapter dynamically at runtime to avoid a hard compile-time dependency
-// on the adapter package's build output during workspace typechecking.
-import type { Event, Task, Run, EvidenceBundle, ReviewDecision, PolicyConfig } from "@acp/contracts";
+import type { Event, ReviewRequest, Run, Task } from "@acp/contracts";
 import type { ExecutionContext } from "@acp/contracts";
+import { resolveIntegrationConfiguration, resolvePolicyConfig } from "@acp/config-loader";
 import { buildAdapterEvidenceBundle } from "@acp/evidence";
 import { orchestrateRun } from "@acp/orchestrator";
 import type { NextAction } from "@acp/orchestrator";
@@ -11,6 +10,8 @@ import type { RunProjectionStore } from "@acp/persistence";
 import type { RunTaskJobData } from "@acp/worker-queues";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger } from "@acp/observability";
+import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
+import { createReviewerFromIntegration, runReview } from "../integration/reviewer.ts";
 
 function projectRunState(nextAction: NextAction): Run["state"] {
   switch (nextAction) {
@@ -49,7 +50,7 @@ export async function processRunTask(
   runProjectionStore: RunProjectionStore,
   logger?: StructuredLogger
 ): Promise<{ runId: string; status: string; decision?: unknown }> {
-  const { runId, taskId } = job.data;
+  const { runId, taskId, task: jobTask } = job.data;
   const log =
     logger ??
     createConsoleLogger({
@@ -63,28 +64,15 @@ export async function processRunTask(
       }
     });
 
-  log.info("processing run-task job");
+  const integration = resolveIntegrationConfiguration();
+  log.info("processing run-task job", {
+    githubMode: integration.github.mode,
+    perplexityMode: integration.perplexity.mode,
+    adapterId: jobTask.workerAdapterId
+  });
 
-  // A1.3: Queue payload is ids-only; processor constructs ExecutionContext
-  // and calls real adapter (not GitHub-integrated yet, but real internal execution).
-
-  const pkgName = ["@acp", "adapter-copilot-pr"].join("/");
-  const mod = await import(pkgName as string);
-  const CopilotPrAdapter = (mod as any).CopilotPrAdapter as any;
-  const adapter = new CopilotPrAdapter();
-  const adapterManifest = adapter.manifest();
-
-  const task: Task = {
-    id: taskId,
-    objective: "A1.3 adapter execution task",
-    targetRepository: { owner: "test", name: "test-repo" },
-    workerAdapterId: adapterManifest.id,
-    policyProfile: "default-review-policy",
-    evidenceRequirements: [],
-    constraints: [],
-    metadata: {}
-  };
-
+  const { adapter, manifest: adapterManifest } = await resolveWorkerAdapter(jobTask.workerAdapterId, integration);
+  const task: Task = jobTask;
   const now = new Date().toISOString();
 
   let run: Run = {
@@ -95,25 +83,31 @@ export async function processRunTask(
     currentAttempt: 0,
     createdAt: now,
     updatedAt: now,
-    metadata: {}
+    metadata: {
+      integrationModes: {
+        github: integration.github.mode,
+        perplexity: integration.perplexity.mode
+      }
+    }
   };
 
-  // A1.3: Transition queued -> submitted
   run.state = transitionRunState(run.state, "submitted");
   run.updatedAt = new Date().toISOString();
 
-  // A1.3: Build ExecutionContext for adapter
   const executionContext: ExecutionContext = {
     taskId,
     runId,
     adapterId: adapterManifest.id,
     repository: task.targetRepository,
     workingDirectory: "/workspace",
-    environment: {},
+    environment: {
+      objective: task.objective,
+      policyProfile: task.policyProfile,
+      ...(task.instructions ? { instructions: task.instructions } : {})
+    },
     evidenceRequirements: task.evidenceRequirements
   };
 
-  // A1.3: Call real adapter through package boundary
   const adapterSubmissionResult = await adapter.submitTask(executionContext);
   const adapterStatusResult = await adapter.getStatus(adapterSubmissionResult.adapterRunId);
   const adapterReferences = await adapter.collectReferences(adapterSubmissionResult.adapterRunId);
@@ -121,7 +115,8 @@ export async function processRunTask(
   log.info("adapter submission complete", {
     adapterRunId: adapterSubmissionResult.adapterRunId,
     state: adapterSubmissionResult.state,
-    isSynchronous: adapterSubmissionResult.isSynchronous
+    isSynchronous: adapterSubmissionResult.isSynchronous,
+    mode: integration.github.mode
   });
   log.info("adapter status snapshot", {
     state: adapterStatusResult.state,
@@ -130,8 +125,8 @@ export async function processRunTask(
 
   const adapterReference = `adapter:${adapterSubmissionResult.adapterRunId}`;
 
-  // A1.3: Store adapter result in run metadata for future reference
   run.metadata = {
+    ...run.metadata,
     adapterSubmissionResult: {
       adapterRunId: adapterSubmissionResult.adapterRunId,
       state: adapterSubmissionResult.state,
@@ -143,8 +138,7 @@ export async function processRunTask(
     adapterReferences
   };
 
-  // A1.4: Build evidence bundle from adapter-produced outputs.
-  const evidenceBundle: EvidenceBundle = buildAdapterEvidenceBundle({
+  const evidenceBundle = buildAdapterEvidenceBundle({
     id: `evidence-${runId}`,
     runId,
     taskId,
@@ -165,42 +159,34 @@ export async function processRunTask(
     }
   };
 
-  // A1.4: Create review decision (still placeholder; real reviewer in A1.x+)
-  const reviewDecision: ReviewDecision = {
-    verdict: "insufficient_evidence",
-    severity: "none",
-    confidence: "low",
-    summary: "Placeholder decision - real review not yet invoked",
-    needsRemediation: false,
-    shouldEscalate: false,
-    reasons: ["A1.4 placeholder - real reviewer not yet invoked"],
-    blockingIssues: [],
-    nonBlockingIssues: [],
-    recommendedActions: [],
-    evidenceReferences: [adapterReference, ...adapterReferences]
+  const policy = resolvePolicyConfig(task.policyProfile);
+  const reviewer = createReviewerFromIntegration(integration.perplexity);
+
+  const reviewRequest: ReviewRequest = {
+    id: `review-${runId}`,
+    taskId,
+    runId,
+    policyProfile: task.policyProfile,
+    reviewerProfile: task.reviewerProfile,
+    evidenceBundleId: evidenceBundle.id,
+    summary: `Review evidence for task ${task.objective}`,
+    createdAt: new Date().toISOString()
   };
 
-  // A1.3: Create policy config
-  const policy: PolicyConfig = {
-    id: "placeholder-policy",
-    review: {
-      requireStructuredVerdict: true,
-      minEvidenceLevel: evidenceBundle.level,
-      allowApproveWithNotes: true,
-      autoApproveMaxSeverity: "none",
-      blockOnSeverities: [],
-      blockOnVerdicts: []
-    },
-    actions: {}
-  };
+  const reviewDecision = await runReview(reviewer, reviewRequest, evidenceBundle, policy);
 
-  // Call orchestrator with adapter-informed contracts
+  log.info("review decision resolved", {
+    reviewerMode: reviewer.mode,
+    verdict: reviewDecision.verdict,
+    severity: reviewDecision.severity
+  });
+
   const decision = orchestrateRun(task, run, evidenceBundle, reviewDecision, policy);
 
   log.info("orchestrator decision resolved", { nextAction: decision.nextAction });
 
   const projectedState = projectRunState(decision.nextAction);
-  const workerSummary = `Adapter ${adapterManifest.id} produced ${adapterSubmissionResult.state} and orchestrator chose ${decision.nextAction}.`;
+  const workerSummary = `Adapter ${adapterManifest.id} (${integration.github.mode}) + reviewer (${reviewer.mode}) → ${decision.nextAction}.`;
 
   const projectedRun: Run = {
     ...run,
@@ -214,7 +200,10 @@ export async function processRunTask(
         workerSummary,
         evidenceBundleId: evidenceBundle.id,
         evidenceLevel: evidenceBundle.level,
-        adapterRunId: adapterSubmissionResult.adapterRunId
+        adapterRunId: adapterSubmissionResult.adapterRunId,
+        reviewVerdict: reviewDecision.verdict,
+        reviewerMode: reviewer.mode,
+        githubMode: integration.github.mode
       }
     }
   };
@@ -229,6 +218,9 @@ export async function processRunTask(
     payload: {
       adapterRunId: adapterSubmissionResult.adapterRunId,
       evidenceBundleId: evidenceBundle.id,
+      reviewVerdict: reviewDecision.verdict,
+      reviewerMode: reviewer.mode,
+      githubMode: integration.github.mode,
       nextAction: decision.nextAction,
       projectedState,
       workerSummary
@@ -252,4 +244,3 @@ export async function processRunTask(
     decision: decision.nextAction
   };
 }
-

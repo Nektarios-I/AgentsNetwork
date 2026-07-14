@@ -13,6 +13,7 @@
     "@acp/contracts": "workspace:*",
     "@acp/config-loader": "workspace:*",
     "@acp/evidence": "workspace:*",
+    "@acp/github-integration": "workspace:*",
     "@acp/observability": "workspace:*",
     "@acp/orchestrator": "workspace:*",
     "@acp/persistence": "workspace:*",

@@ -1,6 +1,6 @@
 import type { EvidenceBundle, PolicyConfig, ReviewDecision, ReviewRequest } from "@acp/contracts";
-import { buildReviewerPrompt } from "./prompt-builder";
-import { parseReviewerResponse } from "./response-parser";
+import { buildReviewerPrompt } from "./prompt-builder.ts";
+import { parseReviewerResponse } from "./response-parser.ts";
 
 export interface PerplexityReviewerConfig {
   apiKey: string;
@@ -9,7 +9,11 @@ export interface PerplexityReviewerConfig {
 }
 
 export class PerplexityReviewer {
-  constructor(private readonly config: PerplexityReviewerConfig) {}
+  private readonly config: PerplexityReviewerConfig;
+
+  constructor(config: PerplexityReviewerConfig) {
+    this.config = config;
+  }
 
   buildPrompt(request: ReviewRequest, evidence: EvidenceBundle, policy: PolicyConfig): string {
     return buildReviewerPrompt({ request, evidence, policy });
@@ -32,7 +36,17 @@ export class PerplexityReviewer {
       })
     });
 
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`Perplexity review request failed (${response.status}): ${errorBody}`);
+    }
+
     const payload = await response.json();
-    return parseReviewerResponse((payload as { output?: unknown }).output ?? payload);
+    const content =
+      (payload as { choices?: Array<{ message?: { content?: string } }> }).choices?.[0]?.message?.content ??
+      (payload as { output?: unknown }).output ??
+      payload;
+
+    return parseReviewerResponse(content);
   }
 }

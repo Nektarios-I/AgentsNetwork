@@ -29,16 +29,17 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 
 **Milestone A2 — COMPLETE:** Operational local development foundation
 
-| A2 deliverable | What you get |
-|----------------|--------------|
-| Self-contained toolchain | Project-local pnpm via `node scripts/bootstrap.mjs` |
-| Dev stack scripts | `dev.mjs`, `dev-down.mjs`, `logs.mjs` |
-| Structured logging | `@acp/observability` in control-plane + worker |
-| Task CLI | `dev-cli.mjs` — submit, status, events, follow |
-| E2E test | `pnpm test:e2e` — full HTTP → queue → worker cycle |
-| Config at startup | `resolveStartupConfiguration()` loads env + config path |
+**Milestone A3 — COMPLETE:** Real integrations with stub/live auto-switching (secrets are human-only)
 
-**Next milestone — A3:** Real GitHub/Copilot adapter, Perplexity reviewer wiring, webhook processing. See [A3_PLANNING.md](A3_PLANNING.md) and [HUMAN_ACTIONS.md](HUMAN_ACTIONS.md).
+| A3 deliverable | What you get |
+|----------------|--------------|
+| Integration modes | Auto `stub`/`live` from env vars |
+| Perplexity reviewer | Live API or stub fallback |
+| GitHub adapter | Live issue dispatch or stub |
+| Webhooks | Ingest + projection updates |
+| Policy YAML | Loaded from `config/policies/` |
+
+**Next:** A4 — remediation loops, more adapters, production hardening.
 
 ## Common Commands
 
@@ -66,7 +67,7 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 - **[AGENTS.md](AGENTS.md)** — Agent operating rules
 - **[PROJECT_STATE_A1_COMPLETE.md](PROJECT_STATE_A1_COMPLETE.md)** — A1 delivery record
 - **[A2_CHECKLIST.md](A2_CHECKLIST.md)** — A2 sub-milestone checklist
-- **[A3_PLANNING.md](A3_PLANNING.md)** — A3 integration plan
+- **[PROJECT_STATE_A3_COMPLETE.md](PROJECT_STATE_A3_COMPLETE.md)** — A3 delivery record
 - **[HUMAN_ACTIONS.md](HUMAN_ACTIONS.md)** — Actions only you can do (secrets, GitHub, sign-off)
 
 ---

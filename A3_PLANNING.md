@@ -1,8 +1,9 @@
 # Milestone A3 Planning: Real Integrations
 
 **Date:** 2026-07-14  
-**Status:** READY TO START (A2 signed off)  
-**Prerequisite:** [PROJECT_STATE_A2_COMPLETE.md](PROJECT_STATE_A2_COMPLETE.md)
+**Status:** COMPLETE (2026-07-14)  
+**Prerequisite:** [PROJECT_STATE_A2_COMPLETE.md](PROJECT_STATE_A2_COMPLETE.md)  
+**Delivery record:** [PROJECT_STATE_A3_COMPLETE.md](PROJECT_STATE_A3_COMPLETE.md)
 
 ---
 

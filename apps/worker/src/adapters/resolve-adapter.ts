@@ -1,0 +1,45 @@
+import type { ResolvedIntegrationConfiguration } from "@acp/config-loader";
+import { createGitHubClientFromConfig } from "@acp/github-integration";
+import type { AgentAdapter } from "@acp/adapter-sdk";
+
+const ADAPTER_PACKAGES: Record<string, string> = {
+  "copilot-pr": "@acp/adapter-copilot-pr"
+};
+
+export async function resolveWorkerAdapter(
+  adapterId: string,
+  integration: ResolvedIntegrationConfiguration
+): Promise<{ adapter: AgentAdapter; manifest: ReturnType<AgentAdapter["manifest"]> }> {
+  const packageName = ADAPTER_PACKAGES[adapterId];
+
+  if (!packageName) {
+    throw new Error(
+      `Unknown worker adapter "${adapterId}". Supported adapters: ${Object.keys(ADAPTER_PACKAGES).join(", ")}`
+    );
+  }
+
+  const module = await import(packageName);
+
+  if (adapterId === "copilot-pr") {
+    const CopilotPrAdapter = module.CopilotPrAdapter as new (options?: {
+      mode: "live" | "stub";
+      githubClient?: ReturnType<typeof createGitHubClientFromConfig>;
+    }) => AgentAdapter;
+
+    const adapter = new CopilotPrAdapter({
+      mode: integration.github.mode,
+      githubClient: createGitHubClientFromConfig({
+        mode: integration.github.mode,
+        token: integration.github.token,
+        baseUrl: integration.github.baseUrl
+      })
+    });
+
+    return {
+      adapter,
+      manifest: adapter.manifest()
+    };
+  }
+
+  throw new Error(`Adapter "${adapterId}" is registered but not yet wired in resolveWorkerAdapter.`);
+}

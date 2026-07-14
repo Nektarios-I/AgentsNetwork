@@ -4,13 +4,13 @@ import { createRequire } from "node:module";
 import {
   createRunTaskQueue,
   createReviewTaskQueue,
+  createSyncEventsQueue,
   runTaskQueueName,
   reviewTaskQueueName,
   syncEventsQueueName
 } from "@acp/worker-queues";
 import { RunProjectionStore } from "@acp/persistence";
 import { createConsoleLogger, type StructuredLogger } from "@acp/observability";
-import { createSyncEventsQueue } from "./queues/sync-events.queue.ts";
 import { processRunTask } from "./processors/run-task.processor.ts";
 import { processReviewTask } from "./processors/review-task.processor.ts";
 import { processSyncEventsTask } from "./processors/sync-events.processor.ts";
@@ -71,7 +71,12 @@ export async function startWorker(redisUrl: string): Promise<void> {
     { connection: bullMqConnection }
   );
   const reviewTaskWorker = new Worker(reviewTaskQueueName, processReviewTask, { connection: bullMqConnection });
-  const syncEventsWorker = new Worker(syncEventsQueueName, processSyncEventsTask, { connection: bullMqConnection });
+  const syncEventsWorker = new Worker(
+    syncEventsQueueName,
+    (job) =>
+      processSyncEventsTask(job, runProjectionStore, createJobLogger(logger, syncEventsQueueName, job.id, job.data)),
+    { connection: bullMqConnection }
+  );
 
   runTaskWorker.on("completed", (job) => {
     createJobLogger(logger, runTaskQueueName, job.id, job.data).info("run-task job completed");
