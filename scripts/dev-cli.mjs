@@ -28,6 +28,7 @@ Shared options:
   --base-url <url>         Control plane base URL
   --timeout <ms>           Follow timeout (default: 60000)
   --limit <n>              List recent runs (default: 20)
+  --source <name>            Filter webhook deliveries: github or cursor
   --logs                   Stream adapter stdout/stderr while following
   --log-stream <name>      Log stream: stdout, stderr, or both (default: stdout)
   --offset <n>             Log tail byte offset (default: 0)
@@ -46,7 +47,8 @@ function parseFlags(argv) {
     limit: 20,
     logStream: "stdout",
     offset: 0,
-    explicitOffset: false
+    explicitOffset: false,
+    source: undefined
   };
   const positionals = [];
 
@@ -105,6 +107,11 @@ function parseFlags(argv) {
 
     if (arg === "--limit") {
       flags.limit = Number.parseInt(argv[++index] ?? "20", 10);
+      continue;
+    }
+
+    if (arg === "--source") {
+      flags.source = argv[++index];
       continue;
     }
 
@@ -341,7 +348,8 @@ async function runFollow(runId, flags) {
 async function webhookList(flags) {
   const baseUrl = resolveControlPlaneBaseUrl(flags);
   const limit = Number.isFinite(flags.limit) ? flags.limit : 20;
-  const result = await apiRequest(baseUrl, `/webhooks/deliveries?limit=${limit}`);
+  const sourceQuery = flags.source ? `&source=${encodeURIComponent(flags.source)}` : "";
+  const result = await apiRequest(baseUrl, `/webhooks/deliveries?limit=${limit}${sourceQuery}`);
   console.log(JSON.stringify(result, null, 2));
 }
 
@@ -349,7 +357,7 @@ async function webhookReplay(deliveryId, flags) {
   const baseUrl = resolveControlPlaneBaseUrl(flags);
   const result = await apiRequest(
     baseUrl,
-    `/webhooks/github/replay/${encodeURIComponent(deliveryId)}`,
+    `/webhooks/replay/${encodeURIComponent(deliveryId)}`,
     { method: "POST" }
   );
   console.log(JSON.stringify(result, null, 2));

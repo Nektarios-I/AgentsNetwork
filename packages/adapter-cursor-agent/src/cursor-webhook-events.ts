@@ -42,3 +42,25 @@ export function mapCursorWebhookStatusToAdapterState(status: string): "completed
 
   return "running";
 }
+
+function readHeaderValue(value: string | string[] | undefined): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
+}
+
+export function resolveCursorDeliveryId(
+  headers: Record<string, string | string[] | undefined>,
+  event: NormalizedCursorWebhookEvent
+): string {
+  const headerDelivery =
+    readHeaderValue(headers["x-cursor-delivery"]) ??
+    readHeaderValue(headers["x-acp-delivery"]) ??
+    readHeaderValue(headers["x-request-id"]);
+
+  if (headerDelivery) {
+    return headerDelivery;
+  }
+
+  const identity = event.cursorRunId ?? event.adapterRunId ?? event.status;
+  return `cursor:${event.runId}:${identity}`;
+}

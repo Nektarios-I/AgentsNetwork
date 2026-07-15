@@ -1,10 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { resolveIntegrationConfiguration } from "@acp/config-loader";
 import { normalizeGitHubWebhookEvent, verifyWebhookSignature } from "@acp/github-integration";
-import { normalizeCursorWebhookEvent } from "@acp/adapter-cursor-agent";
+import { normalizeCursorWebhookEvent, resolveCursorDeliveryId } from "@acp/adapter-cursor-agent";
 import { createSyncEventsQueue } from "@acp/worker-queues";
 import { ACP_METRICS } from "@acp/observability";
 import type { StoredWebhookDelivery } from "@acp/persistence";
+import type { Task } from "@acp/contracts";
 import type { DependencyContainer } from "../server/dependency-container.ts";
 
 async function enqueueGitHubWebhook(
@@ -34,25 +35,38 @@ async function enqueueGitHubWebhook(
   );
 }
 
-export function registerWebhooksRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
-  app.get<{ Querystring: { limit?: string } }>("/webhooks/deliveries", async (request) => {
-    const parsedLimit = Number.parseInt(request.query.limit ?? "20", 10);
-    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 20;
-    const deliveries = await dependencies.webhookDeliveryStore.listRecent(limit);
+async function enqueueCursorWebhook(
+  dependencies: DependencyContainer,
+  input: {
+    runId: string;
+    status: string;
+    payload: Record<string, unknown>;
+    task?: Task;
+    deliveryId?: string;
+    replay?: boolean;
+  }
+): Promise<void> {
+  const syncEventsQueue = createSyncEventsQueue(dependencies.redis);
+  await syncEventsQueue.add(
+    input.replay ? "cursor-webhook-replay" : "cursor-webhook",
+    {
+      runId: input.runId,
+      source: "cursor",
+      eventType: input.status,
+      payload: input.payload,
+      task: input.task,
+      deliveryId: input.deliveryId,
+      replay: input.replay
+    },
+    input.deliveryId ? { jobId: `${input.replay ? "replay" : "cursor"}-${input.deliveryId}-${Date.now()}` } : undefined
+  );
+}
 
-    return {
-      deliveries,
-      count: deliveries.length
-    };
-  });
-
-  app.post<{ Params: { deliveryId: string } }>("/webhooks/github/replay/:deliveryId", async (request, reply) => {
-    const delivery = await dependencies.webhookDeliveryStore.findByDeliveryId(request.params.deliveryId);
-    if (!delivery) {
-      reply.code(404);
-      return { message: `Webhook delivery ${request.params.deliveryId} not found.` };
-    }
-
+async function replayStoredDelivery(
+  dependencies: DependencyContainer,
+  delivery: StoredWebhookDelivery
+): Promise<{ source: StoredWebhookDelivery["source"]; runId: string; eventType: string }> {
+  if (delivery.source === "github") {
     await enqueueGitHubWebhook(dependencies, {
       runId: delivery.runId,
       eventType: delivery.eventType,
@@ -62,19 +76,100 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
       replay: true
     });
 
-    dependencies.logger.info("github webhook replay queued", {
-      deliveryId: delivery.deliveryId,
+    return {
+      source: delivery.source,
       runId: delivery.runId,
-      eventType: delivery.eventType,
-      action: delivery.action
+      eventType: delivery.eventType
+    };
+  }
+
+  const projection = await dependencies.runProjectionStore.findByRunId(delivery.runId);
+  const task = projection ? dependencies.taskRepository.findById(projection.run.taskId) : undefined;
+
+  await enqueueCursorWebhook(dependencies, {
+    runId: delivery.runId,
+    status: delivery.eventType,
+    payload: delivery.payload,
+    task,
+    deliveryId: delivery.deliveryId,
+    replay: true
+  });
+
+  return {
+    source: delivery.source,
+    runId: delivery.runId,
+    eventType: delivery.eventType
+  };
+}
+
+export function registerWebhooksRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
+  app.get<{ Querystring: { limit?: string; source?: string } }>("/webhooks/deliveries", async (request) => {
+    const parsedLimit = Number.parseInt(request.query.limit ?? "20", 10);
+    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 20;
+    const deliveries = await dependencies.webhookDeliveryStore.listRecent(limit);
+    const source = request.query.source;
+
+    const filtered =
+      source === "github" || source === "cursor"
+        ? deliveries.filter((delivery) => delivery.source === source)
+        : deliveries;
+
+    return {
+      deliveries: filtered,
+      count: filtered.length
+    };
+  });
+
+  app.post<{ Params: { deliveryId: string } }>("/webhooks/replay/:deliveryId", async (request, reply) => {
+    const delivery = await dependencies.webhookDeliveryStore.findByDeliveryId(request.params.deliveryId);
+    if (!delivery) {
+      reply.code(404);
+      return { message: `Webhook delivery ${request.params.deliveryId} not found.` };
+    }
+
+    const replayed = await replayStoredDelivery(dependencies, delivery);
+
+    dependencies.logger.info("webhook replay queued", {
+      deliveryId: delivery.deliveryId,
+      source: delivery.source,
+      runId: delivery.runId,
+      eventType: delivery.eventType
     });
 
     return {
       replayed: true,
       deliveryId: delivery.deliveryId,
-      runId: delivery.runId,
-      eventType: delivery.eventType,
-      action: delivery.action
+      ...replayed
+    };
+  });
+
+  app.post<{ Params: { deliveryId: string } }>("/webhooks/github/replay/:deliveryId", async (request, reply) => {
+    const delivery = await dependencies.webhookDeliveryStore.findByDeliveryId(request.params.deliveryId);
+    if (!delivery || delivery.source !== "github") {
+      reply.code(404);
+      return { message: `GitHub webhook delivery ${request.params.deliveryId} not found.` };
+    }
+
+    const replayed = await replayStoredDelivery(dependencies, delivery);
+    return {
+      replayed: true,
+      deliveryId: delivery.deliveryId,
+      ...replayed
+    };
+  });
+
+  app.post<{ Params: { deliveryId: string } }>("/webhooks/cursor/replay/:deliveryId", async (request, reply) => {
+    const delivery = await dependencies.webhookDeliveryStore.findByDeliveryId(request.params.deliveryId);
+    if (!delivery || delivery.source !== "cursor") {
+      reply.code(404);
+      return { message: `Cursor webhook delivery ${request.params.deliveryId} not found.` };
+    }
+
+    const replayed = await replayStoredDelivery(dependencies, delivery);
+    return {
+      replayed: true,
+      deliveryId: delivery.deliveryId,
+      ...replayed
     };
   });
 
@@ -198,21 +293,49 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
       return { message: "Cursor webhook payload must include runId." };
     }
 
+    const deliveryId = resolveCursorDeliveryId(request.headers, normalized);
+    const record = await dependencies.webhookDeliveryStore.recordIfNew({
+      deliveryId,
+      source: "cursor",
+      eventType: normalized.status,
+      runId: normalized.runId,
+      payload: normalized,
+      receivedAt: new Date().toISOString()
+    } satisfies StoredWebhookDelivery);
+
+    if (record === "duplicate") {
+      dependencies.logger.info("cursor webhook duplicate ignored", {
+        runId: normalized.runId,
+        deliveryId,
+        status: normalized.status
+      });
+      dependencies.metrics.incrementCounter(ACP_METRICS.webhooksCursorDuplicate);
+
+      return {
+        accepted: true,
+        duplicate: true,
+        runId: normalized.runId,
+        deliveryId,
+        status: normalized.status,
+        mode: hasSecret ? "verified" : "unsigned-dev"
+      };
+    }
+
     const projection = await dependencies.runProjectionStore.findByRunId(normalized.runId);
     const task = projection ? dependencies.taskRepository.findById(projection.run.taskId) : undefined;
 
-    const syncEventsQueue = createSyncEventsQueue(dependencies.redis);
-    await syncEventsQueue.add("cursor-webhook", {
+    await enqueueCursorWebhook(dependencies, {
       runId: normalized.runId,
-      source: "cursor",
-      eventType: normalized.status,
+      status: normalized.status,
       payload: normalized,
-      task
+      task,
+      deliveryId
     });
 
     dependencies.logger.info("cursor webhook accepted", {
       runId: normalized.runId,
       status: normalized.status,
+      deliveryId,
       mode: hasSecret ? "verified" : "unsigned-dev"
     });
 
@@ -220,7 +343,9 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
 
     return {
       accepted: true,
+      duplicate: false,
       runId: normalized.runId,
+      deliveryId,
       status: normalized.status,
       mode: hasSecret ? "verified" : "unsigned-dev"
     };

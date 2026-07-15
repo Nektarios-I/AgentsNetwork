@@ -23,5 +23,6 @@ export const ACP_METRICS = {
   webhooksGitHub: "acp_webhooks_github_total",
   webhooksGitHubDuplicate: "acp_webhooks_github_duplicate_total",
   webhooksCursor: "acp_webhooks_cursor_total",
+  webhooksCursorDuplicate: "acp_webhooks_cursor_duplicate_total",
   runTaskJobs: "acp_run_task_jobs_total"
 } as const;
