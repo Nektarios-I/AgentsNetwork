@@ -6,3 +6,4 @@ export * from "./otel-config.ts";
 export * from "./scaffold-adapter-config.ts";
 export * from "./policy-config.ts";
 export * from "./startup-config.ts";
+export * from "./webhook-config.ts";

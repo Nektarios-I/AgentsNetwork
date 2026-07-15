@@ -116,7 +116,8 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
 
     return {
       deliveries: filtered,
-      count: filtered.length
+      count: filtered.length,
+      retention: dependencies.webhookDeliveryStore.getRetentionOptions()
     };
   });
 

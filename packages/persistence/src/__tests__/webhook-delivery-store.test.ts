@@ -19,6 +19,10 @@ class FakeRedis {
     return this.map.get(key);
   }
 
+  async del(key: string) {
+    this.map.delete(key);
+  }
+
   async zadd(key: string, score: number, member: string) {
     const zset = this.zsets.get(key) ?? new Map<string, number>();
     zset.set(member, score);
@@ -31,10 +35,24 @@ class FakeRedis {
       return [];
     }
 
-    return [...zset.entries()]
-      .sort((left, right) => right[1] - left[1])
-      .slice(start, stop + 1)
-      .map(([member]) => member);
+    const ordered = [...zset.entries()].sort((left, right) => right[1] - left[1]);
+    const normalizedStop = stop < 0 ? ordered.length + stop : stop;
+    return ordered.slice(start, normalizedStop + 1).map(([member]) => member);
+  }
+
+  async zremrangebyrank(key: string, start: number, stop: number) {
+    const zset = this.zsets.get(key);
+    if (!zset) {
+      return;
+    }
+
+    const ordered = [...zset.entries()].sort((left, right) => left[1] - right[1]);
+    const normalizedStop = stop < 0 ? ordered.length + stop : stop;
+    const toRemove = ordered.slice(start, normalizedStop + 1).map(([member]) => member);
+
+    for (const member of toRemove) {
+      zset.delete(member);
+    }
   }
 }
 
@@ -83,5 +101,38 @@ describe("WebhookDeliveryStore", () => {
     const loaded = await store.findByDeliveryId("delivery-a");
     expect(loaded?.runId).toBe("run-a");
     expect(loaded?.eventType).toBe("check_run");
+  });
+
+  it("prunes oldest index entries beyond maxIndexEntries", async () => {
+    const store = new WebhookDeliveryStore(new FakeRedis() as never, { maxIndexEntries: 2 });
+
+    await store.recordIfNew({
+      deliveryId: "delivery-1",
+      source: "github",
+      eventType: "check_run",
+      runId: "run-1",
+      payload: {},
+      receivedAt: "2026-07-15T10:00:00.000Z"
+    });
+    await store.recordIfNew({
+      deliveryId: "delivery-2",
+      source: "github",
+      eventType: "check_run",
+      runId: "run-2",
+      payload: {},
+      receivedAt: "2026-07-15T11:00:00.000Z"
+    });
+    await store.recordIfNew({
+      deliveryId: "delivery-3",
+      source: "github",
+      eventType: "check_run",
+      runId: "run-3",
+      payload: {},
+      receivedAt: "2026-07-15T12:00:00.000Z"
+    });
+
+    const listed = await store.listRecent(10);
+    expect(listed.map((entry) => entry.deliveryId)).toEqual(["delivery-3", "delivery-2"]);
+    expect(await store.findByDeliveryId("delivery-1")).toBeUndefined();
   });
 });
