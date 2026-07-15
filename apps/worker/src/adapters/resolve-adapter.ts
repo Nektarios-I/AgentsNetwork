@@ -19,6 +19,13 @@ const SCAFFOLD_ADAPTER_EXPORTS: Record<string, string> = {
   continue: "ContinueAdapter"
 };
 
+const SCAFFOLD_CONFIG_KEYS: Record<string, keyof ResolvedIntegrationConfiguration["scaffold"]> = {
+  aider: "aider",
+  "claude-code": "claudeCode",
+  "gemini-cli": "geminiCli",
+  continue: "continue"
+};
+
 export interface ResolveWorkerAdapterOptions {
   adapterRunRecordStore?: AdapterRunRecordStore;
 }
@@ -88,9 +95,21 @@ export async function resolveWorkerAdapter(
   }
 
   const exportName = SCAFFOLD_ADAPTER_EXPORTS[adapterId];
-  if (exportName && module[exportName]) {
-    const AdapterClass = module[exportName] as new () => AgentAdapter;
-    const adapter = new AdapterClass();
+  const configKey = SCAFFOLD_CONFIG_KEYS[adapterId];
+  if (exportName && configKey && module[exportName]) {
+    const scaffoldConfig = integration.scaffold[configKey];
+    const AdapterClass = module[exportName] as new (options: {
+      mode: "live" | "stub";
+      command?: string;
+      workspaceRoot?: string;
+    }) => AgentAdapter;
+
+    const adapter = new AdapterClass({
+      mode: scaffoldConfig.mode,
+      command: scaffoldConfig.command,
+      workspaceRoot: scaffoldConfig.workspaceRoot
+    });
+
     return { adapter, manifest: adapter.manifest() };
   }
 
@@ -100,4 +119,3 @@ export async function resolveWorkerAdapter(
 export function listSupportedAdapters(): string[] {
   return Object.keys(ADAPTER_PACKAGES);
 }
-

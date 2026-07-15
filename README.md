@@ -39,7 +39,12 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A15+ — live scaffold adapter backends, GitHub check gates, UI integration.
+**Next:** A16+ — async scaffold CLI, multi-check aggregation, UI integration.
+
+| A15 deliverable | What you get |
+|----------------|--------------|
+| Scaffold live CLI | `ACP_*_CLI_COMMAND` env vars |
+| Check gate | Policy blocks failed/missing GitHub checks |
 
 | A14 deliverable | What you get |
 |----------------|--------------|

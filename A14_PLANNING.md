@@ -35,8 +35,8 @@ curl http://127.0.0.1:3000/runs?limit=10
 
 ---
 
-## Next (A15+)
+## Next (A16+)
 
-- Live backends for scaffold adapters (`claude-code`, `gemini-cli`, `continue`)
-- GitHub check status aggregation on run completion gate
-- UI milestone integration (separate thread)
+- Async scaffold CLI runs with log streaming
+- PR-level check aggregation across multiple check_runs
+- UI thread integration (separate)

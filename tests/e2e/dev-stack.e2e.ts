@@ -66,7 +66,7 @@ describe("dev stack e2e", () => {
             name: "sandbox"
           },
           workerAdapterId: "copilot-pr",
-          policyProfile: "default-review-policy",
+          policyProfile: "local-dev-policy",
           evidenceRequirements: [],
           constraints: [],
           metadata: {
@@ -127,7 +127,7 @@ describe("dev stack e2e", () => {
           objective: "Webhook e2e task",
           targetRepository: { owner: "e2e", name: "sandbox" },
           workerAdapterId: "copilot-pr",
-          policyProfile: "default-review-policy",
+          policyProfile: "local-dev-policy",
           evidenceRequirements: [],
           constraints: [],
           metadata: {}
@@ -205,7 +205,7 @@ describe("dev stack e2e", () => {
           objective: "Remediation cycle e2e task",
           targetRepository: { owner: "e2e", name: "sandbox" },
           workerAdapterId: "copilot-pr",
-          policyProfile: "default-review-policy",
+          policyProfile: "local-dev-policy",
           evidenceRequirements: [],
           constraints: [],
           metadata: { reviewSimulation: "remediate-once" }

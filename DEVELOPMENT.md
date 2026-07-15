@@ -114,6 +114,10 @@ Integration credentials use **automatic stub/live switching**:
 | `ACP_PERPLEXITY_API_KEY` | Stub approve-with-notes review | Perplexity API review |
 | `ACP_GITHUB_WEBHOOK_SECRET` | Unsigned webhooks in dev (default) | Signature verification |
 | `ACP_CURSOR_API_KEY` | Stub cursor-agent | Live Cursor SDK agent runs |
+| `ACP_CLAUDE_CODE_CLI_COMMAND` | Stub claude-code | Live Claude Code CLI |
+| `ACP_GEMINI_CLI_COMMAND` | Stub gemini-cli | Live Gemini CLI |
+| `ACP_CONTINUE_CLI_COMMAND` | Stub continue | Live Continue CLI |
+| `ACP_AIDER_CLI_COMMAND` | Stub aider | Live Aider CLI |
 
 When you are ready to configure secrets, ask the agent for exact values — it will use **[docs/A3_ENV_SETUP.md](docs/A3_ENV_SETUP.md)** and **[docs/A7_CURSOR_AGENT_SETUP.md](docs/A7_CURSOR_AGENT_SETUP.md)**.
 
@@ -131,6 +135,7 @@ Full policy YAML is enforced at review gate and next-action resolution.
 - **A12:** Complete — OTLP metrics, otel-collector, cosign — see `A12_PLANNING.md`
 - **A13:** Complete — log/trace correlation, external OTLP Helm, SBOM — see `A13_PLANNING.md`
 - **A14:** Complete — run history API/CLI, GitHub check metadata — see `A14_PLANNING.md`
+- **A15:** Complete — scaffold CLI live mode, GitHub check gates — see `A15_PLANNING.md`
 
 ## Quick validation
 

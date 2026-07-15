@@ -23,6 +23,10 @@ export const PolicyConfigSchema = z.object({
     requireExplicitBlockingIssues: z.boolean().default(true),
     commentStyle: z.string().min(1).optional()
   }).optional(),
+  validation: z.object({
+    requireChecksSummary: z.boolean().default(false),
+    blockOnFailedGitHubChecks: z.boolean().default(true)
+  }).optional(),
   actions: z.record(z.string(), z.string()).default({})
 });
 

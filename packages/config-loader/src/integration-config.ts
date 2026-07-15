@@ -38,6 +38,7 @@ export interface ResolvedIntegrationConfiguration {
   github: GitHubIntegrationConfig;
   perplexity: PerplexityIntegrationConfig;
   cursor: CursorIntegrationConfig;
+  scaffold: ScaffoldAdaptersConfiguration;
 }
 
 function isTruthy(value: string | undefined): value is string {
@@ -57,6 +58,8 @@ function normalizePrivateKey(value: string | undefined): string | undefined {
 
   return value.replace(/\\n/g, "\n").trim();
 }
+
+import { resolveScaffoldAdaptersConfiguration, type ScaffoldAdaptersConfiguration } from "./scaffold-adapter-config.ts";
 
 export function resolveIntegrationConfiguration(
   env: NodeJS.ProcessEnv = process.env
@@ -108,6 +111,7 @@ export function resolveIntegrationConfiguration(
         : allowsUnsignedWebhooks(env),
       pollIntervalMs: Number.parseInt(env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10),
       pollMaxAttempts: Number.parseInt(env.ACP_ADAPTER_POLL_MAX_ATTEMPTS ?? "120", 10)
-    }
+    },
+    scaffold: resolveScaffoldAdaptersConfiguration(env)
   };
 }

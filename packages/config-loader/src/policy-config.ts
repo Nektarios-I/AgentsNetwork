@@ -29,6 +29,7 @@ function mapParsedPolicy(profileId: string, parsed: Record<string, unknown>): Po
   const review = (parsed.review as Record<string, unknown> | undefined) ?? {};
   const confidence = parsed.confidence as Record<string, unknown> | undefined;
   const remediation = parsed.remediation as Record<string, unknown> | undefined;
+  const validation = parsed.validation as Record<string, unknown> | undefined;
   const actions = (parsed.actions as Record<string, string> | undefined) ?? {};
 
   const id = typeof policyMeta.id === "string" ? policyMeta.id : profileId;
@@ -59,6 +60,12 @@ function mapParsedPolicy(profileId: string, parsed: Record<string, unknown>): Po
           maxCycles: remediation.maxCycles ?? 3,
           requireExplicitBlockingIssues: remediation.requireExplicitBlockingIssues ?? true,
           commentStyle: typeof remediation.commentStyle === "string" ? remediation.commentStyle : undefined
+        }
+      : undefined,
+    validation: validation
+      ? {
+          requireChecksSummary: validation.requireChecksSummary ?? false,
+          blockOnFailedGitHubChecks: validation.blockOnFailedGitHubChecks ?? true
         }
       : undefined,
     actions

@@ -1,0 +1,49 @@
+export type IntegrationMode = "live" | "stub";
+
+export interface ScaffoldAdapterIntegrationConfig {
+  mode: IntegrationMode;
+  command?: string;
+  workspaceRoot: string;
+}
+
+export interface ScaffoldAdaptersConfiguration {
+  claudeCode: ScaffoldAdapterIntegrationConfig;
+  geminiCli: ScaffoldAdapterIntegrationConfig;
+  continue: ScaffoldAdapterIntegrationConfig;
+  aider: ScaffoldAdapterIntegrationConfig;
+}
+
+function isTruthy(value: string | undefined): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function resolveScaffoldAdapter(
+  env: NodeJS.ProcessEnv,
+  commandEnvKey: string,
+  workspaceRoot: string
+): ScaffoldAdapterIntegrationConfig {
+  const command = env[commandEnvKey]?.trim();
+  return {
+    mode: isTruthy(command) ? "live" : "stub",
+    command,
+    workspaceRoot
+  };
+}
+
+export function resolveScaffoldAdaptersConfiguration(
+  env: NodeJS.ProcessEnv = process.env,
+  cwd = process.cwd()
+): ScaffoldAdaptersConfiguration {
+  const workspaceRoot =
+    env.ACP_SCAFFOLD_WORKSPACE_ROOT?.trim() ||
+    env.ACP_WORKSPACE_ROOT?.trim() ||
+    env.ACP_CURSOR_WORKSPACE?.trim() ||
+    cwd;
+
+  return {
+    claudeCode: resolveScaffoldAdapter(env, "ACP_CLAUDE_CODE_CLI_COMMAND", workspaceRoot),
+    geminiCli: resolveScaffoldAdapter(env, "ACP_GEMINI_CLI_COMMAND", workspaceRoot),
+    continue: resolveScaffoldAdapter(env, "ACP_CONTINUE_CLI_COMMAND", workspaceRoot),
+    aider: resolveScaffoldAdapter(env, "ACP_AIDER_CLI_COMMAND", workspaceRoot)
+  };
+}
