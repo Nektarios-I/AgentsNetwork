@@ -25,7 +25,10 @@ redis:
 
 otel:
   enabled: false
+  # In-cluster collector endpoint (used when otel.collector.enabled=true)
   endpoint: http://acp-otel-collector:4318
+  # Managed OTLP backend (Tempo, Honeycomb, etc.) — takes precedence over endpoint
+  externalEndpoint: ""
   collector:
     enabled: false
     image: otel/opentelemetry-collector-contrib:0.125.0

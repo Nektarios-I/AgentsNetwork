@@ -16,4 +16,4 @@ data:
   ACP_METRICS_PORT: {{ .Values.config.metricsPort | quote }}
   ACP_METRICS_HOST: "0.0.0.0"
   ACP_OTEL_ENABLED: {{ .Values.otel.enabled | quote }}
-  ACP_OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | quote }}
+  ACP_OTEL_EXPORTER_OTLP_ENDPOINT: {{ if .Values.otel.externalEndpoint }}{{ .Values.otel.externalEndpoint | quote }}{{ else }}{{ .Values.otel.endpoint | quote }}{{ end }}

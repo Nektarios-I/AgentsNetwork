@@ -2,7 +2,7 @@ import { trace, SpanStatusCode, type Span, type Tracer } from "@opentelemetry/ap
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { Resource } from "@opentelemetry/resources";
 import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
 import { getProcessMetrics } from "./process-metrics.ts";
 import {
@@ -47,6 +47,23 @@ export function initializeOpenTelemetry(config: OpenTelemetryOptions): void {
     metricsEndpoint: config.metricsEndpoint
   });
   installOtelMetricsBridge(getProcessMetrics());
+}
+
+export function initializeInMemoryOpenTelemetry(config: { serviceName: string }): void {
+  if (activeTracer) {
+    return;
+  }
+
+  const exporter = new InMemorySpanExporter();
+  tracerProvider = new NodeTracerProvider({
+    resource: new Resource({
+      [ATTR_SERVICE_NAME]: config.serviceName
+    })
+  });
+
+  tracerProvider.addSpanProcessor(new SimpleSpanProcessor(exporter));
+  tracerProvider.register();
+  activeTracer = trace.getTracer("acp");
 }
 
 export async function shutdownOpenTelemetry(): Promise<void> {

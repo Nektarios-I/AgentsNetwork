@@ -6,6 +6,8 @@ export interface LogEntry {
   level: LogLevel;
   message: string;
   service?: string;
+  trace_id?: string;
+  span_id?: string;
   context?: Record<string, unknown>;
 }
 
@@ -22,6 +24,8 @@ export interface LoggerOptions {
   format?: LogFormat;
   baseContext?: Record<string, unknown>;
 }
+
+import { getTraceCorrelationFields } from "./trace-correlation.ts";
 
 function resolveLogFormat(explicit?: LogFormat): LogFormat {
   if (explicit) {
@@ -45,11 +49,13 @@ function writeLog(
   format: LogFormat
 ): void {
   const mergedContext = { ...baseContext, ...context };
+  const correlation = getTraceCorrelationFields();
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level,
     message,
     service,
+    ...(correlation.trace_id ? correlation : {}),
     ...(Object.keys(mergedContext).length > 0 ? { context: mergedContext } : {})
   };
 
@@ -63,11 +69,12 @@ function writeLog(
           : console.error;
 
   if (format === "pretty") {
+    const correlationSuffix = correlation.trace_id ? ` trace_id=${correlation.trace_id}` : "";
     const contextSuffix =
       entry.context && Object.keys(entry.context).length > 0
         ? ` ${JSON.stringify(entry.context)}`
         : "";
-    writer(`${entry.timestamp} [${entry.service}] ${level.toUpperCase()} ${message}${contextSuffix}`);
+    writer(`${entry.timestamp} [${entry.service}] ${level.toUpperCase()} ${message}${correlationSuffix}${contextSuffix}`);
     return;
   }
 

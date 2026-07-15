@@ -45,8 +45,8 @@ helm upgrade --install acp deploy/helm/acp \
 
 ---
 
-## Next (A13+)
+## Next (A14+)
 
-- Log correlation (trace_id in structured logs)
-- Helm values for external OTLP endpoint
-- SBOM generation (Syft) on release
+- Scaffold adapter live backends (`claude-code`, `gemini-cli`, `continue`)
+- GitHub PR status checks integration
+- Run history API (optional, for UI thread consumption)

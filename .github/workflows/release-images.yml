@@ -48,3 +48,21 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "ghcr.io/${{ github.repository }}/acp-${{ matrix.target }}@${DIGEST}"
+
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@v0
+        with:
+          syft-version: v1.18.1
+
+      - name: Generate SBOM
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ghcr.io/${{ github.repository }}/acp-${{ matrix.target }}@${{ DIGEST }}
+        run: syft "${IMAGE}" -o spdx-json=sbom-${{ matrix.target }}.spdx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.target }}-${{ github.ref_name }}
+          path: sbom-${{ matrix.target }}.spdx.json
+          retention-days: 90

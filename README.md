@@ -39,7 +39,13 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A13+ — log/trace correlation, external OTLP Helm values, SBOM on release.
+**Next:** A14+ — live scaffold adapters, GitHub PR checks, run history API.
+
+| A13 deliverable | What you get |
+|----------------|--------------|
+| Log correlation | `trace_id` / `span_id` in structured logs |
+| External OTLP | Helm `otel.externalEndpoint` |
+| SBOM | Syft artifacts on `v*` release |
 
 | A12 deliverable | What you get |
 |----------------|--------------|

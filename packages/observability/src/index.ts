@@ -5,5 +5,6 @@ export * from "./process-metrics.ts";
 export * from "./prometheus.ts";
 export * from "./telemetry.ts";
 export * from "./tracing.ts";
+export * from "./trace-correlation.ts";
 export * from "./otel.ts";
 export * from "./otel-metrics.ts";
