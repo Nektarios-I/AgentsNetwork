@@ -10,6 +10,7 @@ function printUsage() {
   node scripts/dev-cli.mjs run status <runId> [options]
   node scripts/dev-cli.mjs run events <runId> [options]
   node scripts/dev-cli.mjs run follow <runId> [options]
+  node scripts/dev-cli.mjs run list [options]
 
 Task submit options:
   --adapter, -a <id>       Worker adapter id (default: copilot-pr)
@@ -23,6 +24,7 @@ Task submit options:
 Shared options:
   --base-url <url>         Control plane base URL
   --timeout <ms>           Follow timeout (default: 60000)
+  --limit <n>              List recent runs (default: 20)
   --help, -h               Show this help
 `);
 }
@@ -34,7 +36,8 @@ function parseFlags(argv) {
     objective: "Dev CLI task",
     owner: "local",
     repo: "dev-sandbox",
-    timeout: 60_000
+    timeout: 60_000,
+    limit: 20
   };
   const positionals = [];
 
@@ -88,6 +91,11 @@ function parseFlags(argv) {
 
     if (arg === "--timeout") {
       flags.timeout = Number.parseInt(argv[++index] ?? "60000", 10);
+      continue;
+    }
+
+    if (arg === "--limit") {
+      flags.limit = Number.parseInt(argv[++index] ?? "20", 10);
       continue;
     }
 
@@ -205,6 +213,20 @@ async function runEvents(runId, flags) {
   console.log(JSON.stringify(events, null, 2));
 }
 
+async function runList(flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+
+  if (!(await ensureControlPlaneReady(baseUrl))) {
+    console.error(`[dev-cli] control-plane not reachable at ${baseUrl}`);
+    console.error("[dev-cli] start the stack with: node scripts/dev.mjs");
+    process.exit(1);
+  }
+
+  const limit = Number.isFinite(flags.limit) ? flags.limit : 20;
+  const runs = await apiRequest(baseUrl, `/runs?limit=${limit}`);
+  console.log(JSON.stringify(runs, null, 2));
+}
+
 async function runFollow(runId, flags) {
   const baseUrl = resolveControlPlaneBaseUrl(flags);
   const intervalMs = 1500;
@@ -266,6 +288,11 @@ async function main() {
       }
 
       await runEvents(runId, flags);
+      return;
+    }
+
+    if (command === "run" && subcommand === "list") {
+      await runList(flags);
       return;
     }
 

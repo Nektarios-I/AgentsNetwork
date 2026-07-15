@@ -39,8 +39,8 @@ helm upgrade --install acp deploy/helm/acp \
 
 ---
 
-## Next (A14+)
+## Next (A15+)
 
-- Scaffold adapter live backends (`claude-code`, `gemini-cli`, `continue`)
-- GitHub PR status checks integration
-- Run history API (optional, for UI thread consumption)
+- Live backends for scaffold adapters (`claude-code`, `gemini-cli`, `continue`)
+- GitHub check status aggregation on run completion gate
+- UI milestone integration (separate thread)

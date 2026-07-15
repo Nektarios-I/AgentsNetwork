@@ -46,3 +46,24 @@ export function readPullRequestSnapshot(payload: Record<string, unknown>): GitHu
     merged: typeof pullRequest.merged === "boolean" ? pullRequest.merged : undefined
   };
 }
+
+export interface GitHubCheckRunSnapshot {
+  name?: string;
+  status?: string;
+  conclusion?: string;
+  html_url?: string;
+}
+
+export function readCheckRunSnapshot(payload: Record<string, unknown>): GitHubCheckRunSnapshot | undefined {
+  const checkRun = payload.check_run as Record<string, unknown> | undefined;
+  if (!checkRun) {
+    return undefined;
+  }
+
+  return {
+    name: typeof checkRun.name === "string" ? checkRun.name : undefined,
+    status: typeof checkRun.status === "string" ? checkRun.status : undefined,
+    conclusion: typeof checkRun.conclusion === "string" ? checkRun.conclusion : undefined,
+    html_url: typeof checkRun.html_url === "string" ? checkRun.html_url : undefined
+  };
+}

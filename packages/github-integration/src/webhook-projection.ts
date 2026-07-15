@@ -1,5 +1,5 @@
 import type { Event, EvidenceLevel, Run } from "@acp/contracts";
-import { mapGitHubWebhookToEventType, readPullRequestSnapshot } from "./github-webhook-mapper.ts";
+import { mapGitHubWebhookToEventType, readCheckRunSnapshot, readPullRequestSnapshot } from "./github-webhook-mapper.ts";
 
 export interface WebhookRunProjection {
   run: Run;
@@ -28,6 +28,7 @@ export function applyGitHubWebhookToProjection(input: GitHubWebhookProjectionInp
   const { projection, eventType, action, payload = {} } = input;
   const mappedType = mapGitHubWebhookToEventType(eventType ?? "unknown", action);
   const pullRequest = readPullRequestSnapshot(payload);
+  const checkRun = readCheckRunSnapshot(payload);
   const occurredAt = new Date().toISOString();
 
   const githubEvent: Event = {
@@ -55,6 +56,10 @@ export function applyGitHubWebhookToProjection(input: GitHubWebhookProjectionInp
 
   if (pullRequest?.number) {
     metadataPatch.githubPullRequest = pullRequest;
+  }
+
+  if (checkRun) {
+    metadataPatch.githubCheckRun = checkRun;
   }
 
   const runPatch: Partial<Run> = {

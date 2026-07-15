@@ -130,6 +130,7 @@ Full policy YAML is enforced at review gate and next-action resolution.
 - **A11:** Complete — OTEL tracing, external Redis Helm, GHCR release — see `A11_PLANNING.md`
 - **A12:** Complete — OTLP metrics, otel-collector, cosign — see `A12_PLANNING.md`
 - **A13:** Complete — log/trace correlation, external OTLP Helm, SBOM — see `A13_PLANNING.md`
+- **A14:** Complete — run history API/CLI, GitHub check metadata — see `A14_PLANNING.md`
 
 ## Quick validation
 

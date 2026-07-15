@@ -39,7 +39,12 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | Webhooks | Ingest + projection updates |
 | Policy YAML | Loaded from `config/policies/` |
 
-**Next:** A14+ — live scaffold adapters, GitHub PR checks, run history API.
+**Next:** A15+ — live scaffold adapter backends, GitHub check gates, UI integration.
+
+| A14 deliverable | What you get |
+|----------------|--------------|
+| Run history | `GET /runs` + `dev-cli run list` |
+| CI metadata | `githubCheckRun` on GitHub `check_run` webhooks |
 
 | A13 deliverable | What you get |
 |----------------|--------------|
