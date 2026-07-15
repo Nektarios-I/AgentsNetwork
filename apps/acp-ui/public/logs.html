@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Logs — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Logs">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Logs</h1>
+
+    <form id="logs-form" class="actions" style="align-items: end; flex-wrap: wrap;">
+      <div>
+        <label for="service">Service</label>
+        <select id="service" name="service">
+          <option value="all">all</option>
+          <option value="control-plane">control-plane</option>
+          <option value="worker">worker</option>
+        </select>
+      </div>
+      <div>
+        <label for="tail">Tail lines</label>
+        <input type="number" id="tail" name="tail" value="50" min="1" max="500" style="width: 6rem;">
+      </div>
+      <label style="font-weight: normal; margin-top: 0.75rem;">
+        <input type="checkbox" id="follow"> Auto-refresh (2s)
+      </label>
+      <button type="submit" class="primary">Tail logs</button>
+    </form>
+
+    <p id="command-line" class="mono"></p>
+
+    <div id="message" class="message" hidden></div>
+
+    <pre id="log-lines" class="log-lines">—</pre>
+
+    <details id="command-output" class="command-output" hidden>
+      <summary>Command output</summary>
+      <pre></pre>
+    </details>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage, showCommandOutput } = window.acpUi;
+    const form = document.getElementById("logs-form");
+    const logLinesEl = document.getElementById("log-lines");
+    const messageEl = document.getElementById("message");
+    const outputEl = document.getElementById("command-output");
+    const commandLineEl = document.getElementById("command-line");
+    const followCheckbox = document.getElementById("follow");
+    let followTimer = null;
+
+    async function loadLogs(quiet = false) {
+      const service = document.getElementById("service").value;
+      const tail = document.getElementById("tail").value;
+      if (!quiet) {
+        showMessage(messageEl, "Loading logs…", "info");
+      }
+      outputEl.hidden = true;
+
+      const { body } = await apiFetch(`/api/logs?service=${encodeURIComponent(service)}&tail=${encodeURIComponent(tail)}`);
+
+      if (body.ok) {
+        commandLineEl.textContent = body.command || "";
+        logLinesEl.textContent = body.lines.length > 0 ? body.lines.join("\n") : "(no lines)";
+        if (!quiet) {
+          showMessage(messageEl, `Showing last ${body.tail} lines for ${body.service}`, "success");
+        }
+        if (followCheckbox.checked) {
+          logLinesEl.scrollTop = logLinesEl.scrollHeight;
+        }
+      } else {
+        showMessage(messageEl, body.error || "Failed", "error");
+        showCommandOutput(outputEl, body);
+        if (body.error && body.error.includes("start the stack")) {
+          logLinesEl.textContent = "No active session.";
+          followCheckbox.checked = false;
+          stopFollow();
+        }
+      }
+    }
+
+    function stopFollow() {
+      if (followTimer) {
+        clearInterval(followTimer);
+        followTimer = null;
+      }
+    }
+
+    function startFollow() {
+      stopFollow();
+      followTimer = setInterval(() => loadLogs(true), 2000);
+    }
+
+    followCheckbox.addEventListener("change", () => {
+      if (followCheckbox.checked) {
+        startFollow();
+      } else {
+        stopFollow();
+      }
+    });
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      loadLogs();
+      if (followCheckbox.checked) {
+        startFollow();
+      }
+    });
+
+    loadLogs();
+  </script>
+</body>
+</html>

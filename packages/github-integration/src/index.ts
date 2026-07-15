@@ -1,3 +1,4 @@
+export * from "./github-check-runs.ts";
 export * from "./checks-client.ts";
 export * from "./create-github-client.ts";
 export * from "./github-app-auth.ts";

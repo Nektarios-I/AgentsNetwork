@@ -102,12 +102,14 @@ export async function resolveWorkerAdapter(
       mode: "live" | "stub";
       command?: string;
       workspaceRoot?: string;
+      asyncEnabled?: boolean;
     }) => AgentAdapter;
 
     const adapter = new AdapterClass({
       mode: scaffoldConfig.mode,
       command: scaffoldConfig.command,
-      workspaceRoot: scaffoldConfig.workspaceRoot
+      workspaceRoot: scaffoldConfig.workspaceRoot,
+      asyncEnabled: integration.scaffold.asyncEnabled
     });
 
     return { adapter, manifest: adapter.manifest() };

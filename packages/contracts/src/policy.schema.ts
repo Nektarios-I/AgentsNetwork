@@ -25,7 +25,8 @@ export const PolicyConfigSchema = z.object({
   }).optional(),
   validation: z.object({
     requireChecksSummary: z.boolean().default(false),
-    blockOnFailedGitHubChecks: z.boolean().default(true)
+    blockOnFailedGitHubChecks: z.boolean().default(true),
+    requiredGitHubChecks: z.array(z.string().min(1)).default([])
   }).optional(),
   actions: z.record(z.string(), z.string()).default({})
 });

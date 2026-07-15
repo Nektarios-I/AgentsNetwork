@@ -29,6 +29,8 @@ export interface SyncEventsJobData {
   action?: string;
   payload?: Record<string, unknown>;
   task?: Task;
+  deliveryId?: string;
+  replay?: boolean;
 }
 
 export interface AdapterPollJobData {

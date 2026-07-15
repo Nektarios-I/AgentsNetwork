@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Run Detail — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Runs">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Run Detail</h1>
+    <div class="id-row">
+      <p class="mono" id="run-id"></p>
+      <button id="btn-copy-runid" class="btn-small" type="button">Copy runId</button>
+    </div>
+
+    <div id="state-card" class="status-card">Loading…</div>
+    <div id="integration-card" class="status-card" hidden></div>
+
+    <div class="actions">
+      <button id="btn-events" type="button">Load events</button>
+      <a class="btn" id="logs-link" href="/logs.html">View logs</a>
+      <button id="btn-refresh" type="button">Refresh now</button>
+    </div>
+
+    <h2>Event timeline</h2>
+    <div id="events-timeline">—</div>
+
+    <details>
+      <summary>Raw run JSON</summary>
+      <pre id="run-json">—</pre>
+      <button id="btn-copy-run-json" class="btn-small" type="button">Copy JSON</button>
+    </details>
+
+    <details>
+      <summary>Raw events JSON</summary>
+      <pre id="events-json">—</pre>
+      <button id="btn-copy-events-json" class="btn-small" type="button">Copy JSON</button>
+    </details>
+
+    <div id="message" class="message" hidden></div>
+
+    <details id="command-output" class="command-output" hidden>
+      <summary>Command output</summary>
+      <pre></pre>
+      <button id="btn-copy-command" class="btn-small" type="button">Copy command output</button>
+    </details>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const {
+      qs,
+      apiFetch,
+      showMessage,
+      showCommandOutput,
+      formatJson,
+      copyText,
+      renderEventTimeline,
+      startRunPolling
+    } = window.acpUi;
+
+    const runId = qs("runId");
+    const runIdEl = document.getElementById("run-id");
+    const stateCard = document.getElementById("state-card");
+    const integrationCard = document.getElementById("integration-card");
+    const runJsonEl = document.getElementById("run-json");
+    const eventsJsonEl = document.getElementById("events-json");
+    const eventsTimelineEl = document.getElementById("events-timeline");
+    const messageEl = document.getElementById("message");
+    const outputEl = document.getElementById("command-output");
+    let lastRunJson = "";
+    let lastEventsJson = "";
+
+    async function loadEvents(quiet = false) {
+      if (!quiet) showMessage(messageEl, "Loading events…", "info");
+      const { body } = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/events`);
+
+      if (body.ok) {
+        eventsTimelineEl.innerHTML = renderEventTimeline(body.events);
+        lastEventsJson = formatJson(body.events);
+        eventsJsonEl.textContent = lastEventsJson;
+        if (!quiet) showMessage(messageEl, "Events loaded", "success");
+        outputEl.hidden = true;
+      } else {
+        if (!quiet) showMessage(messageEl, body.error || "Failed", "error");
+        showCommandOutput(outputEl, body);
+      }
+    }
+
+    if (!runId) {
+      stateCard.textContent = "Missing runId query parameter.";
+    } else {
+      runIdEl.textContent = `runId: ${runId}`;
+
+      document.getElementById("btn-copy-runid").addEventListener("click", (event) => {
+        copyText(runId, event.target);
+      });
+
+      document.getElementById("btn-copy-run-json").addEventListener("click", (event) => {
+        copyText(lastRunJson, event.target);
+      });
+
+      document.getElementById("btn-copy-events-json").addEventListener("click", (event) => {
+        copyText(lastEventsJson, event.target);
+      });
+
+      document.getElementById("btn-copy-command").addEventListener("click", (event) => {
+        const pre = outputEl.querySelector("pre");
+        copyText(pre?.textContent ?? "", event.target);
+      });
+
+      function renderStatus(body) {
+        if (!body.ok) {
+          stateCard.innerHTML = `<p class="status-down">${body.error || "Error"}</p>`;
+          showCommandOutput(outputEl, body);
+          if (body.error && (body.error.includes("start the stack") || body.error.includes("Redis"))) {
+            stateCard.innerHTML += '<p><a href="/stack.html">Open Stack screen</a> — start Redis and stack if needed.</p>';
+          }
+          return;
+        }
+
+        outputEl.hidden = true;
+        const terminal = body.terminal;
+        const stateClass = terminal ? "status-up" : "";
+        stateCard.innerHTML = `<p>State: <strong class="${stateClass}">${body.state}</strong>${terminal ? " (terminal)" : " (polling every 2s)"}</p>`;
+
+        if (body.integrationModes) {
+          integrationCard.hidden = false;
+          let modesHtml = "<p><strong>Integration modes (this run):</strong></p><ul>";
+          for (const [key, value] of Object.entries(body.integrationModes)) {
+            modesHtml += `<li><code>${key}</code>: ${value}</li>`;
+          }
+          modesHtml += "</ul>";
+          integrationCard.innerHTML = modesHtml;
+        } else {
+          integrationCard.hidden = true;
+        }
+
+        lastRunJson = formatJson(body.run);
+        runJsonEl.textContent = lastRunJson;
+      }
+
+      startRunPolling(runId, renderStatus, (body) => {
+        if (body.ok) {
+          showMessage(messageEl, `Run reached terminal state: ${body.state}`, "success");
+          loadEvents(true);
+        }
+      });
+
+      document.getElementById("btn-refresh").addEventListener("click", async () => {
+        const { body } = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/status`);
+        renderStatus(body);
+      });
+
+      document.getElementById("btn-events").addEventListener("click", () => loadEvents(false));
+    }
+  </script>
+</body>
+</html>

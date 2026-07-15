@@ -30,7 +30,7 @@ function parseScalar(value: string): string | boolean | number {
 
 type YamlNode = Record<string, unknown>;
 
-const ARRAY_KEYS = new Set(["blockOnSeverities", "blockOnVerdicts"]);
+const ARRAY_KEYS = new Set(["blockOnSeverities", "blockOnVerdicts", "requiredGitHubChecks"]);
 
 export function parsePolicyYaml(raw: string): YamlNode {
   const root: YamlNode = {};

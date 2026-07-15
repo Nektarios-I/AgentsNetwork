@@ -110,6 +110,6 @@ describe("A15 GitHub check gate", () => {
     );
 
     expect(result.allowed).toBe(false);
-    expect(result.reason).toContain("failure");
+    expect(result.reason).toContain("ci");
   });
 });

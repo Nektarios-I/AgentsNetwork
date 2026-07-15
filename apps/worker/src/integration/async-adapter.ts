@@ -10,8 +10,34 @@ const IN_FLIGHT_ADAPTER_STATES = new Set<AdapterStatusResult["state"]>([
   "collecting_evidence"
 ]);
 
+const SCAFFOLD_ADAPTER_IDS = new Set(["aider", "claude-code", "gemini-cli", "continue"]);
+
+const SCAFFOLD_CONFIG_KEYS: Record<string, keyof ResolvedIntegrationConfiguration["scaffold"]> = {
+  aider: "aider",
+  "claude-code": "claudeCode",
+  "gemini-cli": "geminiCli",
+  continue: "continue"
+};
+
 export function isAdapterStatusInFlight(state: AdapterStatusResult["state"]): boolean {
   return IN_FLIGHT_ADAPTER_STATES.has(state);
+}
+
+function isScaffoldLiveAsync(
+  adapterId: string,
+  integration: ResolvedIntegrationConfiguration
+): boolean {
+  if (!SCAFFOLD_ADAPTER_IDS.has(adapterId) || !integration.scaffold.asyncEnabled) {
+    return false;
+  }
+
+  const configKey = SCAFFOLD_CONFIG_KEYS[adapterId];
+  if (!configKey) {
+    return false;
+  }
+
+  const scaffoldConfig = integration.scaffold[configKey];
+  return scaffoldConfig.mode === "live";
 }
 
 export function shouldDeferForAsyncAdapterCompletion(input: {
@@ -33,6 +59,10 @@ export function shouldDeferForAsyncAdapterCompletion(input: {
   }
 
   if (input.adapterId === "copilot-pr" && input.integration.github.mode === "live") {
+    return true;
+  }
+
+  if (isScaffoldLiveAsync(input.adapterId, input.integration)) {
     return true;
   }
 

@@ -21,6 +21,7 @@ export const ACP_METRICS = {
   adapterPollCompleted: "acp_adapter_poll_completed_total",
   adapterPollTimedOut: "acp_adapter_poll_timed_out_total",
   webhooksGitHub: "acp_webhooks_github_total",
+  webhooksGitHubDuplicate: "acp_webhooks_github_duplicate_total",
   webhooksCursor: "acp_webhooks_cursor_total",
   runTaskJobs: "acp_run_task_jobs_total"
 } as const;

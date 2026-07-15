@@ -4,9 +4,80 @@ import { normalizeGitHubWebhookEvent, verifyWebhookSignature } from "@acp/github
 import { normalizeCursorWebhookEvent } from "@acp/adapter-cursor-agent";
 import { createSyncEventsQueue } from "@acp/worker-queues";
 import { ACP_METRICS } from "@acp/observability";
+import type { StoredWebhookDelivery } from "@acp/persistence";
 import type { DependencyContainer } from "../server/dependency-container.ts";
 
+async function enqueueGitHubWebhook(
+  dependencies: DependencyContainer,
+  input: {
+    runId: string;
+    eventType: string;
+    action?: string;
+    payload: Record<string, unknown>;
+    deliveryId?: string;
+    replay?: boolean;
+  }
+): Promise<void> {
+  const syncEventsQueue = createSyncEventsQueue(dependencies.redis);
+  await syncEventsQueue.add(
+    input.replay ? "github-webhook-replay" : "github-webhook",
+    {
+      runId: input.runId,
+      source: "github",
+      eventType: input.eventType,
+      action: input.action,
+      payload: input.payload,
+      deliveryId: input.deliveryId,
+      replay: input.replay
+    },
+    input.deliveryId ? { jobId: `${input.replay ? "replay" : "github"}-${input.deliveryId}-${Date.now()}` } : undefined
+  );
+}
+
 export function registerWebhooksRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
+  app.get<{ Querystring: { limit?: string } }>("/webhooks/deliveries", async (request) => {
+    const parsedLimit = Number.parseInt(request.query.limit ?? "20", 10);
+    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 20;
+    const deliveries = await dependencies.webhookDeliveryStore.listRecent(limit);
+
+    return {
+      deliveries,
+      count: deliveries.length
+    };
+  });
+
+  app.post<{ Params: { deliveryId: string } }>("/webhooks/github/replay/:deliveryId", async (request, reply) => {
+    const delivery = await dependencies.webhookDeliveryStore.findByDeliveryId(request.params.deliveryId);
+    if (!delivery) {
+      reply.code(404);
+      return { message: `Webhook delivery ${request.params.deliveryId} not found.` };
+    }
+
+    await enqueueGitHubWebhook(dependencies, {
+      runId: delivery.runId,
+      eventType: delivery.eventType,
+      action: delivery.action,
+      payload: delivery.payload,
+      deliveryId: delivery.deliveryId,
+      replay: true
+    });
+
+    dependencies.logger.info("github webhook replay queued", {
+      deliveryId: delivery.deliveryId,
+      runId: delivery.runId,
+      eventType: delivery.eventType,
+      action: delivery.action
+    });
+
+    return {
+      replayed: true,
+      deliveryId: delivery.deliveryId,
+      runId: delivery.runId,
+      eventType: delivery.eventType,
+      action: delivery.action
+    };
+  });
+
   app.post("/webhooks/github", async (request, reply) => {
     const integration = resolveIntegrationConfiguration();
     const signature = request.headers["x-hub-signature-256"];
@@ -40,19 +111,45 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
     const normalized = normalizeGitHubWebhookEvent(eventType, payloadObject, deliveryId);
     const runId = normalized.runId ?? `webhook-${deliveryId ?? Date.now()}`;
 
-    const syncEventsQueue = createSyncEventsQueue(dependencies.redis);
-    await syncEventsQueue.add("github-webhook", {
+    if (deliveryId) {
+      const record = await dependencies.webhookDeliveryStore.recordIfNew({
+        deliveryId,
+        source: "github",
+        eventType: normalized.eventType,
+        action: normalized.action,
+        runId,
+        payload: normalized.payload,
+        receivedAt: new Date().toISOString()
+      } satisfies StoredWebhookDelivery);
+
+      if (record === "duplicate") {
+        dependencies.logger.info("github webhook duplicate ignored", { eventType, deliveryId, runId });
+        dependencies.metrics.incrementCounter(ACP_METRICS.webhooksGitHubDuplicate);
+
+        return {
+          accepted: true,
+          duplicate: true,
+          runId,
+          deliveryId,
+          eventType: normalized.eventType,
+          mode: hasSecret ? "verified" : "unsigned-dev"
+        };
+      }
+    }
+
+    await enqueueGitHubWebhook(dependencies, {
       runId,
-      source: "github",
       eventType: normalized.eventType,
       action: normalized.action,
-      payload: normalized.payload
+      payload: normalized.payload,
+      deliveryId
     });
 
     dependencies.logger.info("github webhook accepted", {
       eventType: normalized.eventType,
       action: normalized.action,
       runId,
+      deliveryId,
       mode: hasSecret ? "verified" : "unsigned-dev"
     });
 
@@ -60,7 +157,9 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
 
     return {
       accepted: true,
+      duplicate: false,
       runId,
+      deliveryId,
       eventType: normalized.eventType,
       mode: hasSecret ? "verified" : "unsigned-dev"
     };

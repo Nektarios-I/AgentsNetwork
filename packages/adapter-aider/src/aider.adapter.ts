@@ -18,12 +18,18 @@ function taskFromContext(context: Parameters<ScaffoldCliAdapter["submitTask"]>[0
 }
 
 export class AiderAdapter extends ScaffoldCliAdapter {
-  constructor(options: { mode: "live" | "stub"; command?: string; workspaceRoot?: string }) {
+  constructor(options: {
+    mode: "live" | "stub";
+    command?: string;
+    workspaceRoot?: string;
+    asyncEnabled?: boolean;
+  }) {
     super({
       adapterId: "aider",
       mode: options.mode,
       command: options.command,
       workspaceRoot: options.workspaceRoot,
+      asyncEnabled: options.asyncEnabled,
       manifest: aiderManifest,
       buildArgs: (context) => buildAiderCommand(taskFromContext(context))
     });

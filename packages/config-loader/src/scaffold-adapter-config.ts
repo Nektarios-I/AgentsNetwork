@@ -11,6 +11,12 @@ export interface ScaffoldAdaptersConfiguration {
   geminiCli: ScaffoldAdapterIntegrationConfig;
   continue: ScaffoldAdapterIntegrationConfig;
   aider: ScaffoldAdapterIntegrationConfig;
+  asyncEnabled: boolean;
+}
+
+export function isScaffoldCliAsyncEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.ACP_SCAFFOLD_CLI_ASYNC ?? "true";
+  return raw.trim().toLowerCase() !== "false";
 }
 
 function isTruthy(value: string | undefined): value is string {
@@ -44,6 +50,7 @@ export function resolveScaffoldAdaptersConfiguration(
     claudeCode: resolveScaffoldAdapter(env, "ACP_CLAUDE_CODE_CLI_COMMAND", workspaceRoot),
     geminiCli: resolveScaffoldAdapter(env, "ACP_GEMINI_CLI_COMMAND", workspaceRoot),
     continue: resolveScaffoldAdapter(env, "ACP_CONTINUE_CLI_COMMAND", workspaceRoot),
-    aider: resolveScaffoldAdapter(env, "ACP_AIDER_CLI_COMMAND", workspaceRoot)
+    aider: resolveScaffoldAdapter(env, "ACP_AIDER_CLI_COMMAND", workspaceRoot),
+    asyncEnabled: isScaffoldCliAsyncEnabled(env)
   };
 }

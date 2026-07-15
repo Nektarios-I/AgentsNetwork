@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tools — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Tools">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Tools</h1>
+    <p>Runs repo scripts via CLI bridge. Long operations may take several minutes.</p>
+
+    <h2>Integration status</h2>
+    <div id="integration-status" class="status-card">—</div>
+
+    <h2>Workspace</h2>
+    <div class="actions">
+      <button id="btn-bootstrap" class="primary" type="button">Bootstrap</button>
+      <button id="btn-typecheck" type="button">Typecheck</button>
+      <button id="btn-test" type="button">Unit tests</button>
+      <button id="btn-e2e" type="button">E2E tests</button>
+      <button id="btn-build-images" type="button">Build images</button>
+    </div>
+
+    <h2>Environment (read-only)</h2>
+    <div class="actions">
+      <button id="btn-env-check" type="button">Check .env</button>
+      <button id="btn-metrics" type="button">Fetch /metrics</button>
+    </div>
+    <div id="env-summary" class="status-card">—</div>
+    <div id="env-table"></div>
+
+    <div id="message" class="message" hidden></div>
+
+    <h2>Output</h2>
+    <pre id="tool-output" class="log-lines">—</pre>
+
+    <details id="command-output" class="command-output" hidden>
+      <summary>Command output</summary>
+      <pre></pre>
+    </details>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage, showCommandOutput } = window.acpUi;
+    const messageEl = document.getElementById("message");
+    const outputEl = document.getElementById("tool-output");
+    const commandPanel = document.getElementById("command-output");
+    const envSummary = document.getElementById("env-summary");
+    const envTable = document.getElementById("env-table");
+
+    async function runTool(path, label) {
+      showMessage(messageEl, `${label}… (may take a while)`, "info");
+      commandPanel.hidden = true;
+      outputEl.textContent = "Running…";
+
+      const { body } = await apiFetch(path, { method: "POST" });
+
+      if (body.ok) {
+        showMessage(messageEl, body.message || "Done", "success");
+        outputEl.textContent = body.output || "(no output)";
+      } else {
+        showMessage(messageEl, body.error || "Failed", "error");
+        outputEl.textContent = body.cliResult
+          ? `${body.cliResult.stdout}\n${body.cliResult.stderr}`.trim()
+          : body.error || "";
+        showCommandOutput(commandPanel, body);
+      }
+    }
+
+    async function loadEnvCheck() {
+      const { body } = await apiFetch("/api/env/check");
+
+      if (!body.ok) {
+        envSummary.textContent = "Failed to check environment";
+        return;
+      }
+
+      envSummary.innerHTML = `<p>.env file: ${body.envFileExists ? "present" : "missing"}</p>
+        <p>Live integrations configured: ${body.liveIntegrations} / ${body.integrationTotal}</p>
+        <p>${body.note}</p>`;
+
+      let html = "<table><thead><tr><th>Variable</th><th>Category</th><th>Present</th><th>Has value</th></tr></thead><tbody>";
+      for (const variable of body.variables) {
+        html += `<tr>
+          <td class="mono">${variable.key}</td>
+          <td>${variable.category}</td>
+          <td>${variable.present ? "yes" : "no"}</td>
+          <td>${variable.hasValue ? "yes" : "no"}</td>
+        </tr>`;
+      }
+      html += "</tbody></table>";
+      envTable.innerHTML = html;
+    }
+
+    document.getElementById("btn-bootstrap").addEventListener("click", () => runTool("/api/tools/bootstrap", "Bootstrap"));
+    document.getElementById("btn-typecheck").addEventListener("click", () => runTool("/api/tools/typecheck", "Typecheck"));
+    document.getElementById("btn-test").addEventListener("click", () => runTool("/api/tools/test", "Unit tests"));
+    document.getElementById("btn-e2e").addEventListener("click", () => runTool("/api/tools/test-e2e", "E2E tests"));
+    document.getElementById("btn-build-images").addEventListener("click", () => runTool("/api/tools/build-images", "Build images"));
+    document.getElementById("btn-env-check").addEventListener("click", loadEnvCheck);
+    document.getElementById("btn-metrics").addEventListener("click", async () => {
+      showMessage(messageEl, "Fetching metrics…", "info");
+      const { body } = await apiFetch("/api/control-plane/metrics");
+      if (body.ok) {
+        showMessage(messageEl, `Metrics from ${body.url}`, "success");
+        outputEl.textContent = body.metrics;
+      } else {
+        showMessage(messageEl, body.error || "Failed", "error");
+        outputEl.textContent = body.error || "";
+      }
+    });
+
+    async function loadIntegrations() {
+      const { body } = await apiFetch("/api/integrations/status");
+      if (!body.ok) return;
+
+      let html = "<ul>";
+      for (const item of body.integrations) {
+        const cls = item.mode === "live" ? "status-up" : "";
+        html += `<li><strong>${item.label}</strong>: <span class="${cls}">${item.mode}</span> <span class="mono">(${item.envVar})</span></li>`;
+      }
+      html += `</ul><p>${body.note}</p>`;
+      document.getElementById("integration-status").innerHTML = html;
+    }
+
+    loadIntegrations();
+    loadEnvCheck();
+  </script>
+</body>
+</html>

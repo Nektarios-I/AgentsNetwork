@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>New Task — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="New Task">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>New Task</h1>
+    <p id="stack-hint" class="message message-info" hidden></p>
+
+    <form id="task-form">
+      <label for="objective">Objective *</label>
+      <textarea id="objective" name="objective" rows="3" required></textarea>
+
+      <label for="adapter">Adapter</label>
+      <select id="adapter" name="adapter"></select>
+
+      <label for="policy">Policy</label>
+      <select id="policy" name="policy"></select>
+
+      <label for="owner">Owner</label>
+      <input type="text" id="owner" name="owner" value="local">
+
+      <label for="repo">Repo</label>
+      <input type="text" id="repo" name="repo" value="dev-sandbox">
+
+      <label for="name">Task ID (optional)</label>
+      <input type="text" id="name" name="name" class="mono" placeholder="auto">
+
+      <label for="reviewSimulation">Review simulation</label>
+      <select id="reviewSimulation" name="reviewSimulation">
+        <option value="">— none —</option>
+        <option value="remediate-once">remediate-once</option>
+      </select>
+
+      <div class="actions">
+        <button type="submit" class="primary">Submit task</button>
+      </div>
+    </form>
+
+    <div id="message" class="message" hidden></div>
+
+    <details id="command-output" class="command-output" hidden>
+      <summary>Command output</summary>
+      <pre></pre>
+    </details>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage, showCommandOutput } = window.acpUi;
+    const form = document.getElementById("task-form");
+    const messageEl = document.getElementById("message");
+    const outputEl = document.getElementById("command-output");
+    const stackHint = document.getElementById("stack-hint");
+
+    async function loadOptions() {
+      const { body } = await apiFetch("/api/config/options");
+      if (!body.ok) return;
+
+      const adapterSelect = document.getElementById("adapter");
+      adapterSelect.innerHTML = body.adapters
+        .map((id, i) => `<option value="${id}"${i === 0 ? " selected" : ""}>${id}</option>`)
+        .join("");
+
+      const policySelect = document.getElementById("policy");
+      policySelect.innerHTML = body.policies
+        .map((name) => {
+          const selected = name === "default-review-policy" ? " selected" : "";
+          return `<option value="${name}"${selected}>${name}</option>`;
+        })
+        .join("");
+    }
+
+    async function checkStack() {
+      const { body } = await apiFetch("/api/stack/status");
+      if (!body.ok || !body.stackUp) {
+        stackHint.hidden = false;
+        stackHint.innerHTML = 'Stack is down. <a href="/stack.html">Start stack first</a>.';
+      } else {
+        stackHint.hidden = true;
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      outputEl.hidden = true;
+
+      const payload = {
+        objective: document.getElementById("objective").value,
+        adapter: document.getElementById("adapter").value,
+        policy: document.getElementById("policy").value,
+        owner: document.getElementById("owner").value,
+        repo: document.getElementById("repo").value,
+        name: document.getElementById("name").value,
+        reviewSimulation: document.getElementById("reviewSimulation").value
+      };
+
+      showMessage(messageEl, "Submitting…", "info");
+
+      const { body } = await apiFetch("/api/tasks/submit", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+
+      if (body.ok && body.runId) {
+        showMessage(messageEl, `Submitted — runId ${body.runId}`, "success");
+        window.location.href = `/run-detail.html?runId=${encodeURIComponent(body.runId)}`;
+        return;
+      }
+
+      showMessage(messageEl, body.error || "Submit failed", "error");
+      showCommandOutput(outputEl, body);
+      if (body.error && body.error.includes("start the stack")) {
+        stackHint.hidden = false;
+        stackHint.innerHTML = '<a href="/stack.html">Start stack first</a>.';
+      }
+    });
+
+    loadOptions();
+    checkStack();
+  </script>
+</body>
+</html>

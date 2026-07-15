@@ -30,7 +30,9 @@ export async function processSyncEventsTask(
     runId,
     source,
     eventType,
-    action
+    action,
+    deliveryId: job.data.deliveryId,
+    replay: job.data.replay ?? false
   });
 
   const projection = await runProjectionStore.findByRunId(runId);
@@ -104,7 +106,9 @@ export async function processSyncEventsTask(
     runId,
     eventType,
     action,
-    pullRequestNumber
+    pullRequestNumber,
+    deliveryId: job.data.deliveryId,
+    replay: job.data.replay ?? false
   });
 
   return { runId, source, status: "applied", eventType };

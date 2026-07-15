@@ -10,7 +10,10 @@ function printUsage() {
   node scripts/dev-cli.mjs run status <runId> [options]
   node scripts/dev-cli.mjs run events <runId> [options]
   node scripts/dev-cli.mjs run follow <runId> [options]
+  node scripts/dev-cli.mjs run logs <runId> [options]
   node scripts/dev-cli.mjs run list [options]
+  node scripts/dev-cli.mjs webhook list [options]
+  node scripts/dev-cli.mjs webhook replay <deliveryId> [options]
 
 Task submit options:
   --adapter, -a <id>       Worker adapter id (default: copilot-pr)
@@ -25,6 +28,9 @@ Shared options:
   --base-url <url>         Control plane base URL
   --timeout <ms>           Follow timeout (default: 60000)
   --limit <n>              List recent runs (default: 20)
+  --logs                   Stream adapter stdout/stderr while following
+  --log-stream <name>      Log stream: stdout, stderr, or both (default: stdout)
+  --offset <n>             Log tail byte offset (default: 0)
   --help, -h               Show this help
 `);
 }
@@ -37,7 +43,10 @@ function parseFlags(argv) {
     owner: "local",
     repo: "dev-sandbox",
     timeout: 60_000,
-    limit: 20
+    limit: 20,
+    logStream: "stdout",
+    offset: 0,
+    explicitOffset: false
   };
   const positionals = [];
 
@@ -96,6 +105,22 @@ function parseFlags(argv) {
 
     if (arg === "--limit") {
       flags.limit = Number.parseInt(argv[++index] ?? "20", 10);
+      continue;
+    }
+
+    if (arg === "--logs") {
+      flags.logs = true;
+      continue;
+    }
+
+    if (arg === "--log-stream") {
+      flags.logStream = argv[++index] ?? "stdout";
+      continue;
+    }
+
+    if (arg === "--offset") {
+      flags.offset = Number.parseInt(argv[++index] ?? "0", 10);
+      flags.explicitOffset = true;
       continue;
     }
 
@@ -227,16 +252,70 @@ async function runList(flags) {
   console.log(JSON.stringify(runs, null, 2));
 }
 
+async function pollRunLogs(baseUrl, runId, flags, offsets) {
+  const streams =
+    flags.logStream === "both" || flags.logStream === "all"
+      ? ["stdout", "stderr"]
+      : [flags.logStream === "stderr" ? "stderr" : "stdout"];
+
+  for (const stream of streams) {
+    const offsetQuery = flags.explicitOffset
+      ? `&offset=${offsets[stream] ?? flags.offset ?? 0}`
+      : "";
+    const payload = await apiRequest(
+      baseUrl,
+      `/runs/${encodeURIComponent(runId)}/logs?stream=${encodeURIComponent(stream)}${offsetQuery}`
+    );
+
+    if (payload?.content) {
+      process.stdout.write(payload.content);
+    }
+
+    if (Number.isFinite(payload?.nextOffset)) {
+      offsets[stream] = payload.nextOffset;
+    }
+  }
+}
+
+async function runLogs(runId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const offsets = {
+    stdout: flags.offset ?? 0,
+    stderr: flags.offset ?? 0
+  };
+
+  if (flags.logs) {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < flags.timeout) {
+      await pollRunLogs(baseUrl, runId, flags, offsets);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+
+    return;
+  }
+
+  await pollRunLogs(baseUrl, runId, flags, offsets);
+  console.log("");
+}
+
 async function runFollow(runId, flags) {
   const baseUrl = resolveControlPlaneBaseUrl(flags);
   const intervalMs = 1500;
   const startedAt = Date.now();
   let lastState;
+  const logOffsets = {
+    stdout: 0,
+    stderr: 0
+  };
 
-  console.log(`[dev-cli] following run ${runId} at ${baseUrl}`);
+  console.log(`[dev-cli] following run ${runId} at ${baseUrl}${flags.logs ? " (with logs)" : ""}`);
 
   while (Date.now() - startedAt < flags.timeout) {
     const run = await apiRequest(baseUrl, `/runs/${encodeURIComponent(runId)}`);
+
+    if (flags.logs) {
+      await pollRunLogs(baseUrl, runId, flags, logOffsets);
+    }
 
     if (run.state !== lastState) {
       console.log(`${new Date().toISOString()} state=${run.state}`);
@@ -244,6 +323,10 @@ async function runFollow(runId, flags) {
     }
 
     if (TERMINAL_STATES.has(run.state)) {
+      if (flags.logs) {
+        await pollRunLogs(baseUrl, runId, flags, logOffsets);
+      }
+
       console.log(JSON.stringify(run, null, 2));
       return;
     }
@@ -253,6 +336,23 @@ async function runFollow(runId, flags) {
 
   console.error(`[dev-cli] follow timed out after ${flags.timeout}ms`);
   process.exit(1);
+}
+
+async function webhookList(flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const limit = Number.isFinite(flags.limit) ? flags.limit : 20;
+  const result = await apiRequest(baseUrl, `/webhooks/deliveries?limit=${limit}`);
+  console.log(JSON.stringify(result, null, 2));
+}
+
+async function webhookReplay(deliveryId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const result = await apiRequest(
+    baseUrl,
+    `/webhooks/github/replay/${encodeURIComponent(deliveryId)}`,
+    { method: "POST" }
+  );
+  console.log(JSON.stringify(result, null, 2));
 }
 
 async function main() {
@@ -303,6 +403,31 @@ async function main() {
       }
 
       await runFollow(runId, flags);
+      return;
+    }
+
+    if (command === "run" && subcommand === "logs") {
+      const runId = rest[0];
+      if (!runId) {
+        throw new Error("run logs requires a runId");
+      }
+
+      await runLogs(runId, flags);
+      return;
+    }
+
+    if (command === "webhook" && subcommand === "list") {
+      await webhookList(flags);
+      return;
+    }
+
+    if (command === "webhook" && subcommand === "replay") {
+      const deliveryId = rest[0];
+      if (!deliveryId) {
+        throw new Error("webhook replay requires a deliveryId");
+      }
+
+      await webhookReplay(deliveryId, flags);
       return;
     }
 

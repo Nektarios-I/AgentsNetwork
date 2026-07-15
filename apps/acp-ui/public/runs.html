@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Runs — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Runs">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Runs</h1>
+
+    <div class="actions">
+      <button id="tab-server" class="primary" type="button">Server runs</button>
+      <button id="tab-local" type="button">UI history</button>
+      <button id="btn-refresh" type="button">Refresh</button>
+      <button id="btn-clear" type="button" hidden>Clear UI history</button>
+    </div>
+
+    <p id="source-hint"></p>
+
+    <div id="message" class="message" hidden></div>
+    <div id="runs-list"></div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage, copyText } = window.acpUi;
+    const listEl = document.getElementById("runs-list");
+    const messageEl = document.getElementById("message");
+    const sourceHint = document.getElementById("source-hint");
+    const btnClear = document.getElementById("btn-clear");
+    const tabServer = document.getElementById("tab-server");
+    const tabLocal = document.getElementById("tab-local");
+    let activeSource = "server";
+
+    function setActiveTab(source) {
+      activeSource = source;
+      tabServer.classList.toggle("primary", source === "server");
+      tabLocal.classList.toggle("primary", source === "local");
+      btnClear.hidden = source !== "local";
+      sourceHint.textContent =
+        source === "server"
+          ? "From control-plane via dev-cli run list (all recent runs)."
+          : "Local UI history only (tasks submitted through this UI).";
+      loadRuns();
+    }
+
+    function renderServerRuns(runs) {
+      if (!runs || runs.length === 0) {
+        listEl.innerHTML = "<p>No runs on server. <a href=\"/task-new.html\">Submit a task</a>.</p>";
+        return;
+      }
+
+      let html = "<table><thead><tr><th>Run ID</th><th>Task</th><th>Adapter</th><th>State</th><th>Updated</th></tr></thead><tbody>";
+      for (const run of runs) {
+        html += `<tr>
+          <td class="mono"><a href="/run-detail.html?runId=${encodeURIComponent(run.id)}">${run.id}</a>
+            <button class="btn-small copy-runid" data-runid="${run.id}" type="button">Copy</button></td>
+          <td class="mono">${run.taskId}</td>
+          <td>${run.adapterId}</td>
+          <td>${run.state}</td>
+          <td class="mono">${run.updatedAt}</td>
+        </tr>`;
+      }
+      html += "</tbody></table>";
+      listEl.innerHTML = html;
+      bindCopyButtons();
+    }
+
+    function renderLocalRuns(runs) {
+      if (!runs || runs.length === 0) {
+        listEl.innerHTML = "<p>No UI history. <a href=\"/task-new.html\">Submit a task</a>.</p>";
+        return;
+      }
+
+      let html = "<table><thead><tr><th>Run ID</th><th>Task</th><th>Objective</th><th>Adapter</th><th>Submitted</th></tr></thead><tbody>";
+      for (const run of runs) {
+        html += `<tr>
+          <td class="mono"><a href="/run-detail.html?runId=${encodeURIComponent(run.runId)}">${run.runId}</a>
+            <button class="btn-small copy-runid" data-runid="${run.runId}" type="button">Copy</button></td>
+          <td class="mono">${run.taskId}</td>
+          <td>${run.objective}</td>
+          <td>${run.adapter}</td>
+          <td class="mono">${run.submittedAt}</td>
+        </tr>`;
+      }
+      html += "</tbody></table>";
+      listEl.innerHTML = html;
+      bindCopyButtons();
+    }
+
+    function bindCopyButtons() {
+      listEl.querySelectorAll(".copy-runid").forEach((button) => {
+        button.addEventListener("click", (event) => {
+          copyText(button.getAttribute("data-runid") ?? "", event.target);
+        });
+      });
+    }
+
+    async function loadRuns() {
+      const path = activeSource === "server" ? "/api/runs/server?limit=50" : "/api/runs/local";
+      const { body } = await apiFetch(path);
+
+      if (!body.ok) {
+        showMessage(messageEl, body.error || "Failed to load runs", "error");
+        listEl.innerHTML = `<p class="status-down">${body.error || "Failed"}</p>`;
+        if (body.error && body.error.includes("start the stack")) {
+          listEl.innerHTML += '<p><a href="/stack.html">Start stack first</a></p>';
+        }
+        return;
+      }
+
+      showMessage(messageEl, "", "info");
+      messageEl.hidden = true;
+
+      if (activeSource === "server") {
+        renderServerRuns(body.runs);
+      } else {
+        renderLocalRuns(body.runs);
+      }
+    }
+
+    tabServer.addEventListener("click", () => setActiveTab("server"));
+    tabLocal.addEventListener("click", () => setActiveTab("local"));
+    document.getElementById("btn-refresh").addEventListener("click", loadRuns);
+
+    btnClear.addEventListener("click", async () => {
+      const { body } = await apiFetch("/api/runs/clear", { method: "POST" });
+      showMessage(messageEl, body.ok ? "UI history cleared" : body.error || "Failed", body.ok ? "success" : "error");
+      loadRuns();
+    });
+
+    setActiveTab("server");
+  </script>
+</body>
+</html>

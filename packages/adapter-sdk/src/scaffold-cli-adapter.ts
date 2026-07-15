@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   AgentAdapter,
@@ -20,6 +21,10 @@ export interface ScaffoldCliRunRecord {
   stdout?: string;
   stderr?: string;
   exitCode?: number;
+  child?: ChildProcess;
+  stdoutPath?: string;
+  stderrPath?: string;
+  logBytes?: { stdout: number; stderr: number };
 }
 
 export interface ScaffoldCliAdapterOptions {
@@ -31,12 +36,33 @@ export interface ScaffoldCliAdapterOptions {
   buildArgs: (context: ExecutionContext) => string[];
   artifactRoot?: string;
   timeoutMs?: number;
+  asyncEnabled?: boolean;
 }
 
 async function ensureArtifactDir(root: string, adapterId: string): Promise<string> {
   const dir = join(root, adapterId);
   await mkdir(dir, { recursive: true });
   return dir;
+}
+
+async function readLogByteCounts(stdoutPath?: string, stderrPath?: string): Promise<{ stdout: number; stderr: number }> {
+  const readSize = async (path?: string): Promise<number> => {
+    if (!path) {
+      return 0;
+    }
+
+    try {
+      const fileStat = await stat(path);
+      return fileStat.size;
+    } catch {
+      return 0;
+    }
+  };
+
+  return {
+    stdout: await readSize(stdoutPath),
+    stderr: await readSize(stderrPath)
+  };
 }
 
 export async function runScaffoldCliCommand(input: {
@@ -83,6 +109,53 @@ export async function runScaffoldCliCommand(input: {
   });
 }
 
+function spawnScaffoldCliCommandAsync(input: {
+  command: string;
+  args: string[];
+  cwd: string;
+  timeoutMs: number;
+  stdoutPath: string;
+  stderrPath: string;
+  onComplete: (result: { exitCode: number }) => void;
+}): ChildProcess {
+  const stdoutStream = createWriteStream(input.stdoutPath, { flags: "w" });
+  const stderrStream = createWriteStream(input.stderrPath, { flags: "w" });
+
+  const child = spawn(input.command, input.args, {
+    cwd: input.cwd,
+    env: process.env,
+    shell: process.platform === "win32"
+  });
+
+  const timer = setTimeout(() => {
+    child.kill("SIGTERM");
+  }, input.timeoutMs);
+
+  child.stdout?.on("data", (chunk) => {
+    stdoutStream.write(chunk);
+  });
+
+  child.stderr?.on("data", (chunk) => {
+    stderrStream.write(chunk);
+  });
+
+  child.on("error", () => {
+    clearTimeout(timer);
+    stdoutStream.end();
+    stderrStream.end();
+    input.onComplete({ exitCode: 1 });
+  });
+
+  child.on("close", (code) => {
+    clearTimeout(timer);
+    stdoutStream.end();
+    stderrStream.end();
+    input.onComplete({ exitCode: code ?? 1 });
+  });
+
+  return child;
+}
+
 export class ScaffoldCliAdapter implements AgentAdapter {
   private readonly options: ScaffoldCliAdapterOptions;
   private readonly records = new Map<string, ScaffoldCliRunRecord>();
@@ -110,14 +183,34 @@ export class ScaffoldCliAdapter implements AgentAdapter {
       };
     }
 
+    const executionMode = this.options.asyncEnabled === false ? "synchronous" : "async";
     return {
       healthy: true,
-      message: `${this.options.adapterId} adapter is configured for live CLI execution (${this.options.command}).`
+      message: `${this.options.adapterId} adapter is configured for live ${executionMode} CLI execution (${this.options.command}).`
     };
   }
 
   private objectiveFromContext(context: ExecutionContext): string {
     return context.environment.objective ?? "Execute task";
+  }
+
+  private shouldRunAsync(): boolean {
+    return this.options.mode === "live" && this.options.asyncEnabled !== false;
+  }
+
+  private finalizeLiveRecord(adapterRunId: string, exitCode: number): void {
+    const record = this.records.get(adapterRunId);
+    if (!record) {
+      return;
+    }
+
+    record.exitCode = exitCode;
+    record.state = exitCode === 0 ? "completed" : "failed";
+    record.summary =
+      exitCode === 0
+        ? `${this.options.adapterId} CLI completed successfully.`
+        : `${this.options.adapterId} CLI failed with exit code ${exitCode}.`;
+    record.child = undefined;
   }
 
   async submitTask(context: ExecutionContext): Promise<AdapterSubmissionResult> {
@@ -146,21 +239,68 @@ export class ScaffoldCliAdapter implements AgentAdapter {
 
     const cwd = this.options.workspaceRoot ?? process.cwd();
     const args = this.options.buildArgs(context);
-    const result = await runScaffoldCliCommand({
-      command,
-      args,
-      cwd,
-      timeoutMs: this.options.timeoutMs ?? 300_000
-    });
-
     const artifactRoot = this.options.artifactRoot ?? join(process.cwd(), ".acp", "artifacts");
     const artifactDir = await ensureArtifactDir(artifactRoot, this.options.adapterId);
     const stdoutPath = join(artifactDir, `${adapterRunId}.stdout.txt`);
     const stderrPath = join(artifactDir, `${adapterRunId}.stderr.txt`);
+    const references = [stdoutPath, stderrPath, `${this.options.adapterId}:live:${adapterRunId}`];
+    const timeoutMs = this.options.timeoutMs ?? 300_000;
+
+    if (this.shouldRunAsync()) {
+      this.records.set(adapterRunId, {
+        mode: "live",
+        state: "running",
+        summary: `${this.options.adapterId} CLI is running asynchronously.`,
+        references,
+        stdoutPath,
+        stderrPath,
+        logBytes: { stdout: 0, stderr: 0 }
+      });
+
+      const child = spawnScaffoldCliCommandAsync({
+        command,
+        args,
+        cwd,
+        timeoutMs,
+        stdoutPath,
+        stderrPath,
+        onComplete: ({ exitCode }) => {
+          this.finalizeLiveRecord(adapterRunId, exitCode);
+        }
+      });
+
+      const record = this.records.get(adapterRunId);
+      if (record) {
+        record.child = child;
+      }
+
+      return {
+        adapterRunId,
+        state: "running",
+        isSynchronous: false,
+        metadata: {
+          mode: "live",
+          async: true,
+          command,
+          args,
+          cwd,
+          stdoutPath,
+          stderrPath,
+          objective: this.objectiveFromContext(context)
+        }
+      };
+    }
+
+    const result = await runScaffoldCliCommand({
+      command,
+      args,
+      cwd,
+      timeoutMs
+    });
+
     await writeFile(stdoutPath, result.stdout, "utf8");
     await writeFile(stderrPath, result.stderr, "utf8");
 
-    const references = [stdoutPath, stderrPath, `${this.options.adapterId}:live:${adapterRunId}`];
     const state = result.exitCode === 0 ? "completed" : "failed";
 
     this.records.set(adapterRunId, {
@@ -173,7 +313,9 @@ export class ScaffoldCliAdapter implements AgentAdapter {
       references,
       stdout: result.stdout,
       stderr: result.stderr,
-      exitCode: result.exitCode
+      exitCode: result.exitCode,
+      stdoutPath,
+      stderrPath
     });
 
     return {
@@ -182,6 +324,7 @@ export class ScaffoldCliAdapter implements AgentAdapter {
       isSynchronous: true,
       metadata: {
         mode: "live",
+        async: false,
         command,
         args,
         cwd,
@@ -197,12 +340,19 @@ export class ScaffoldCliAdapter implements AgentAdapter {
       return { state: "failed", summary: `Unknown ${this.options.adapterId} run ${adapterRunId}` };
     }
 
+    if (record.state === "running" && record.stdoutPath) {
+      record.logBytes = await readLogByteCounts(record.stdoutPath, record.stderrPath);
+    }
+
     return {
       state: record.state,
       summary: record.summary,
       metadata: {
         mode: record.mode,
-        exitCode: record.exitCode
+        exitCode: record.exitCode,
+        logBytes: record.logBytes,
+        stdoutPath: record.stdoutPath,
+        stderrPath: record.stderrPath
       }
     };
   }
@@ -220,8 +370,16 @@ export class ScaffoldCliAdapter implements AgentAdapter {
     record.summary = `Follow-up requested for ${adapterRunId}: ${instructions.slice(0, 120)}`;
   }
 
-  async cancel(_adapterRunId: string): Promise<void> {
-    return;
+  async cancel(adapterRunId: string): Promise<void> {
+    const record = this.records.get(adapterRunId);
+    if (!record?.child || record.state !== "running") {
+      return;
+    }
+
+    record.child.kill("SIGTERM");
+    record.state = "cancelled";
+    record.summary = `${this.options.adapterId} CLI run cancelled.`;
+    record.child = undefined;
   }
 
   normalizeEvent(event: unknown): Record<string, unknown> {

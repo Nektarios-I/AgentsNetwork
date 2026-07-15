@@ -65,7 +65,10 @@ function mapParsedPolicy(profileId: string, parsed: Record<string, unknown>): Po
     validation: validation
       ? {
           requireChecksSummary: validation.requireChecksSummary ?? false,
-          blockOnFailedGitHubChecks: validation.blockOnFailedGitHubChecks ?? true
+          blockOnFailedGitHubChecks: validation.blockOnFailedGitHubChecks ?? true,
+          requiredGitHubChecks: Array.isArray(validation.requiredGitHubChecks)
+            ? validation.requiredGitHubChecks.filter((entry): entry is string => typeof entry === "string")
+            : []
         }
       : undefined,
     actions

@@ -1,4 +1,8 @@
 import type { Event, EvidenceLevel, Run } from "@acp/contracts";
+import {
+  mergeGitHubCheckRunIntoMetadata,
+  readCheckSuiteCheckRuns
+} from "./github-check-runs.ts";
 import { mapGitHubWebhookToEventType, readCheckRunSnapshot, readPullRequestSnapshot } from "./github-webhook-mapper.ts";
 
 export interface WebhookRunProjection {
@@ -46,7 +50,8 @@ export function applyGitHubWebhookToProjection(input: GitHubWebhookProjectionInp
     }
   };
 
-  const metadataPatch: Record<string, unknown> = {
+  let metadataPatch: Record<string, unknown> = {
+    ...(projection.run.metadata ?? {}),
     lastGitHubWebhook: {
       eventType,
       action,
@@ -59,14 +64,15 @@ export function applyGitHubWebhookToProjection(input: GitHubWebhookProjectionInp
   }
 
   if (checkRun) {
-    metadataPatch.githubCheckRun = checkRun;
+    metadataPatch = mergeGitHubCheckRunIntoMetadata(metadataPatch, checkRun);
+  }
+
+  for (const suiteCheck of readCheckSuiteCheckRuns(payload)) {
+    metadataPatch = mergeGitHubCheckRunIntoMetadata(metadataPatch, suiteCheck);
   }
 
   const runPatch: Partial<Run> = {
-    metadata: {
-      ...(projection.run.metadata ?? {}),
-      ...metadataPatch
-    },
+    metadata: metadataPatch,
     updatedAt: occurredAt
   };
 
