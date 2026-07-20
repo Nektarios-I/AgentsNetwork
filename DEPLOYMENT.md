@@ -178,14 +178,26 @@ helm upgrade --install acp deploy/helm/acp \
   --set otel.enabled=true
 ```
 
-## Image release (A11–A12)
+## Image release (A11–A13 + A22)
 
-Push a `v*` tag to publish, **cosign-sign**, and generate **SBOM** artifacts via `.github/workflows/release-images.yml`.
+Prepared package version: **`0.2.0`**. Publishing still requires a human to push an annotated tag:
+
+```powershell
+git tag -a v0.2.0 -m "ACP v0.2.0"
+git push origin v0.2.0
+```
+
+That triggers `.github/workflows/release-images.yml` to **push GHCR images**, **cosign-sign**, and generate **Syft SBOM** artifacts.
+
+Prerequisites: GitHub remote exists, workflow permissions include `packages: write` and `id-token: write`.  
+See [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Recommended next production steps
 
-1. Host control-plane + worker as separate processes (systemd, Kubernetes, or PM2)
-2. Externalize Redis (managed service)
-3. Set all live secrets via vault/secret manager
-4. Enable webhook signature verification (`ACP_GITHUB_WEBHOOK_SECRET`)
-5. Monitor queue depth for `adapter-poll` and `run-task`
+1. Create remote + merge `a2-operational-foundation` (A22 human checklist)
+2. Host control-plane + worker as separate processes (systemd, Kubernetes, or PM2)
+3. Externalize Redis (managed service)
+4. Set all live secrets via vault/secret manager
+5. Enable webhook signature verification (`ACP_GITHUB_WEBHOOK_SECRET`)
+6. Monitor queue depth for `adapter-poll` and `run-task`
+7. Tag `v0.2.0` and verify GHCR/cosign/SBOM artifacts

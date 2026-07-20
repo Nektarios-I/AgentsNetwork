@@ -34,6 +34,30 @@ node scripts/logs.mjs --follow
 node scripts/dev-down.mjs
 ```
 
+### Web UI (optional)
+
+Personal control panel — spawns the same scripts as the CLI; use the terminal if the UI breaks.
+
+```powershell
+# Terminal 3 — UI (stack can be started from Stack screen or via dev.mjs)
+pnpm -F acp-ui dev
+# or: npm run dev:ui
+# → http://127.0.0.1:3080/stack.html
+```
+
+| Screen | Purpose |
+|--------|---------|
+| Stack | Start/stop stack, Redis, diagnose |
+| New Task | Submit tasks |
+| Runs | Server run list + UI history |
+| Logs | Tail service logs |
+| Webhooks | List/replay stored deliveries |
+| Tools | Bootstrap, tests, env check |
+| Policies | Read-only policy YAML |
+| Guide | Human-only setup checklist |
+
+See **[apps/acp-ui/README.md](apps/acp-ui/README.md)** and **[UI_VALIDATION.md](UI_VALIDATION.md)**.
+
 ## Environment Variables
 
 | Variable | Default | Purpose |
@@ -44,6 +68,8 @@ node scripts/dev-down.mjs
 | `ACP_LOG_FORMAT` | `pretty` (dev) | `pretty` or `json` |
 | `ACP_CONFIG_PATH` | `config/app.config.yaml` | App config file path |
 | `ACP_E2E_HTTP_PORT` | `3099` | E2E test isolated port |
+| `ACP_UI_PORT` | `3080` | acp-ui web server port |
+| `ACP_UI_HOST` | `127.0.0.1` | acp-ui bind address |
 
 Legacy aliases: `REDIS_URL`, `PORT`, `HOST`.
 
@@ -87,6 +113,10 @@ E2E uses port `3099` by default to avoid conflicting with `dev.mjs` on port 3000
 | `scripts/logs.mjs` | View/follow captured logs |
 | `scripts/diagnose-startup.mjs` | Preflight / ready checks |
 | `scripts/e2e-stack.mjs` | E2E harness (used by vitest) |
+| `scripts/dev-start-detached.mjs` | Non-blocking stack start (UI / automation) |
+| `scripts/ui-redis-start.mjs` | Start WSL Redis (UI Stack screen) |
+| `scripts/ui-run-app-detached.mjs` | Start single app detached (UI) |
+| `scripts/ui-pnpm-run.mjs` | Run pnpm with captured output (UI Tools) |
 
 Bash wrappers: `dev.sh`, `dev-down.sh`, `logs.sh`.
 
@@ -136,6 +166,10 @@ Full policy YAML is enforced at review gate and next-action resolution.
 - **A13:** Complete — log/trace correlation, external OTLP Helm, SBOM — see `A13_PLANNING.md`
 - **A14:** Complete — run history API/CLI, GitHub check metadata — see `A14_PLANNING.md`
 - **A15:** Complete — scaffold CLI live mode, GitHub check gates — see `A15_PLANNING.md`
+- **A16–A18:** Complete — async scaffold CLI, log tail/offsets, required-check allowlist — see `A16_PLANNING.md` … `A18_PLANNING.md`
+- **A19–A21:** Complete — webhook dedup/replay + retention — see `A19_PLANNING.md` … `A21_PLANNING.md` and `PROJECT_STATE_A21_COMPLETE.md`
+- **A22:** Complete — ship readiness (version `0.2.0`, changelog, human ship checklist) — see `A22_PLANNING.md` and [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md)
+- **Handoff:** [PROJECT_HANDOFF_A21.md](PROJECT_HANDOFF_A21.md)
 
 ## Quick validation
 

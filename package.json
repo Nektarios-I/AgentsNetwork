@@ -1,7 +1,7 @@
 {
   "name": "agent-control-plane",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.2.0",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -16,6 +16,7 @@
     "dev:up": "node scripts/dev-up.mjs",
     "dev:control-plane": "node scripts/run-app.mjs control-plane",
     "dev:worker": "node scripts/run-app.mjs worker",
+    "dev:ui": "node --experimental-strip-types --experimental-specifier-resolution=node apps/acp-ui/src/main.ts",
     "test": "vitest run --exclude tests/e2e/**",
     "test:e2e": "vitest run tests/e2e",
     "typecheck": "turbo run typecheck",

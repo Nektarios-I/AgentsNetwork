@@ -134,11 +134,14 @@ Pick **one** primary path (agent will implement against your choice):
 
 | # | Action | When | How |
 |---|--------|------|-----|
-| 5.1 | Push branch to remote | Before PR | `git push -u origin <branch>` |
-| 5.2 | Create pull request | Milestone handoff | GitHub UI or `gh pr create` |
-| 5.3 | Review & merge PR | After validation | Your approval in GitHub |
-| 5.4 | Tag releases | Milestone complete | `git tag -a a2-complete -m "..."` then push tag |
-| 5.5 | Approve agent plan | Before large work | Reply in chat: "proceed", "approved", etc. |
+| 5.1 | Create GitHub repo + `origin` | Before any push (this clone may have **no remote**) | GitHub → New repository; then `git remote add origin <url>` |
+| 5.2 | Push branch to remote | Before PR | `git push -u origin a2-operational-foundation` (also push `master` if needed as PR base) |
+| 5.3 | Create pull request | After A22 | GitHub UI or `gh pr create` — body template: [docs/A22_PR_BODY.md](docs/A22_PR_BODY.md) |
+| 5.4 | Review & merge PR | After CI green | Your approval in GitHub |
+| 5.5 | Tag `v0.2.0` | After merge (optional release) | `git tag -a v0.2.0 -m "..."` then `git push origin v0.2.0` — triggers GHCR/cosign/SBOM |
+| 5.6 | Approve agent plan | Before large work | Reply in chat: "proceed", "approved", etc. |
+
+**Full A22 ship steps:** [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md)
 
 ---
 
@@ -201,9 +204,24 @@ Before A3 implementation starts, decide and tell the agent:
 | Need GitHub webhook testing | §4.4 |
 | Need Perplexity reviewer live | §4.5 |
 | Milestone sign-off / PR | §5 → §6 |
-| Agent asks for approval | §5.5, §7 |
+| Ship / remote / `v0.2.0` tag | §5 + [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md) |
+| Agent asks for approval | §5.6, §7 |
 
 ---
 
-**Last updated:** July 2026 (A2 sign-off)  
-**Maintained for:** Agent handoff — update when A3 adds new human-only steps
+## 10. A22 — Ship gate (what only you can finish)
+
+Agents completed local docs, version `0.2.0`, and test gates. Remaining:
+
+| # | Action | Why agent cannot finish |
+|---|--------|-------------------------|
+| S1 | Create GitHub repository | Needs your GitHub account |
+| S2 | `git remote add origin` + push | No `origin` on this machine until you add it |
+| S3 | Open & merge PR | Human review of large A2–A22 diff |
+| S4 | Push `v0.2.0` tag | Publishes images; irreversible public release step |
+| S5 | Confirm GHCR packages permissions | Org/user settings on GitHub |
+
+---
+
+**Last updated:** July 2026 (A22 ship gate)  
+**Maintained for:** Agent handoff — update when release or live-integration steps change

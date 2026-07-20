@@ -1,6 +1,6 @@
 # Agent Control Plane
 
-Monorepo for orchestrating bounded development tasks between worker agents (Copilot PR stub) and reviewer agents, with a contracts-first architecture and review-gated execution.
+Monorepo for orchestrating bounded development tasks between worker agents and reviewer agents, with a contracts-first architecture and review-gated execution.
 
 ## Quick Start (Windows + WSL)
 
@@ -12,12 +12,21 @@ node scripts/bootstrap.mjs
 node scripts/dev.mjs
 
 # 3. Submit a task (separate terminal)
-node scripts/dev-cli.mjs task submit --objective "smoke test"
+node scripts/dev-cli.mjs task submit --objective "smoke test" --policy local-dev-policy
 node scripts/dev-cli.mjs run follow <runId>
 
 # 4. Stop stack
 node scripts/dev-down.mjs
 ```
+
+**Optional — Web UI** (personal control panel; CLI remains the source of truth):
+
+```powershell
+pnpm -F acp-ui dev
+# → http://127.0.0.1:3080/stack.html
+```
+
+See **[UI_PLANNING.md](UI_PLANNING.md)** and **[apps/acp-ui/README.md](apps/acp-ui/README.md)**.
 
 No global `pnpm`, `corepack`, or Docker required. Redis runs in WSL; Node apps run on Windows.
 
@@ -25,63 +34,31 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 
 ## Project Status
 
-**Milestone A1 — COMPLETE:** Vertical slice (task → adapter stub → evidence → orchestrator → Redis projection)
+**Branch:** `a2-operational-foundation`  
+**Package version:** `0.2.0` (release tag `v0.2.0` is human-pushed — see [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md))
 
-**Milestone A2 — COMPLETE:** Operational local development foundation
+| Milestone | Status |
+|-----------|--------|
+| **A1–A8** | Complete — vertical slice through async adapter polling |
+| **A9–A13** | Complete — metrics, containers/Helm, OTEL, cosign, SBOM |
+| **A14–A18** | Complete — run history, scaffold live CLI, logs, check gates |
+| **A19–A21** | Complete — webhook dedup/replay + retention |
+| **A22** | Complete — ship readiness docs, changelog, release gate prep |
+| **UI** | Optional personal control panel (`apps/acp-ui`); separate track from core |
 
-**Milestone A3 — COMPLETE:** Real integrations with stub/live auto-switching (secrets are human-only)
+**Next (human):** create GitHub `origin`, push branch, open PR, optionally tag `v0.2.0`.  
+**Next (core product, A23+):** operator test hardening, live smoke with secrets, or per-repo check policy if multi-repo ops require it.
 
-| A3 deliverable | What you get |
-|----------------|--------------|
-| Integration modes | Auto `stub`/`live` from env vars |
-| Perplexity reviewer | Live API or stub fallback |
-| GitHub adapter | Live issue dispatch or stub |
-| Webhooks | Ingest + projection updates |
-| Policy YAML | Loaded from `config/policies/` |
+### Highlights by era
 
-**Next:** A16+ — async scaffold CLI, multi-check aggregation, UI integration.
-
-| A15 deliverable | What you get |
-|----------------|--------------|
-| Scaffold live CLI | `ACP_*_CLI_COMMAND` env vars |
-| Check gate | Policy blocks failed/missing GitHub checks |
-
-| A14 deliverable | What you get |
-|----------------|--------------|
-| Run history | `GET /runs` + `dev-cli run list` |
-| CI metadata | `githubCheckRun` on GitHub `check_run` webhooks |
-
-| A13 deliverable | What you get |
-|----------------|--------------|
-| Log correlation | `trace_id` / `span_id` in structured logs |
-| External OTLP | Helm `otel.externalEndpoint` |
-| SBOM | Syft artifacts on `v*` release |
-
-| A12 deliverable | What you get |
-|----------------|--------------|
-| OTLP metrics | Counters exported alongside Prometheus scrape |
-| OTEL collector | K8s + Helm bundled collector manifests |
-| Cosign | Keyless signing on GHCR release tags |
-
-| A11 deliverable | What you get |
-|----------------|--------------|
-| OTEL tracing | Opt-in `ACP_OTEL_ENABLED` + OTLP HTTP export |
-| External Redis | Helm `redis.externalUrl` for managed Redis |
-| GHCR release | `release-images.yml` on `v*` tags |
-
-| A10 deliverable | What you get |
-|----------------|--------------|
-| Container images | Multi-target `Dockerfile` + `build-images.mjs` |
-| Compose full stack | `docker compose --profile full up` |
-| Helm chart | `deploy/helm/acp/` with optional ServiceMonitor |
-| Kustomize | `kubectl apply -k deploy/kubernetes/` |
-
-| A9 deliverable | What you get |
-|----------------|--------------|
-| Prometheus | `/metrics` on control-plane + optional worker port |
-| Kubernetes | `deploy/kubernetes/` manifests |
-| Cursor webhook | `POST /webhooks/cursor` fast-path completion |
-| OTEL profile | `docker compose --profile observability` |
+| Era | What you get |
+|-----|--------------|
+| A3 | Stub/live GitHub, Perplexity, webhooks, policy YAML |
+| A7–A8 | Cursor SDK adapter, async poll, cloud PR option |
+| A9–A13 | Prometheus/OTEL, K8s/Helm/images, GHCR release + SBOM |
+| A14–A18 | `GET /runs`, log tail/offsets, `requiredGitHubChecks` |
+| A19–A21 | Delivery dedup/replay + retention TTL/index prune |
+| A22 | Version `0.2.0`, changelog, handoff + ship checklist |
 
 ## Common Commands
 
@@ -94,6 +71,7 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 | `pnpm test` | Unit + integration tests |
 | `pnpm test:e2e` | End-to-end stack test (port 3099) |
 | `node scripts/diagnose-startup.mjs -- --phase ready` | Check Redis + ports |
+| `pnpm -F acp-ui dev` | Personal control panel (port 3080) |
 
 ## Architecture Principles
 
@@ -106,11 +84,14 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 
 - **[SETUP.md](SETUP.md)** — Bootstrap, dev stack, troubleshooting
 - **[DEVELOPMENT.md](DEVELOPMENT.md)** — Logging, testing, scripts reference
+- **[DEPLOYMENT.md](DEPLOYMENT.md)** — Containers, Helm, release images
 - **[AGENTS.md](AGENTS.md)** — Agent operating rules
-- **[PROJECT_STATE_A1_COMPLETE.md](PROJECT_STATE_A1_COMPLETE.md)** — A1 delivery record
-- **[A2_CHECKLIST.md](A2_CHECKLIST.md)** — A2 sub-milestone checklist
-- **[PROJECT_STATE_A3_COMPLETE.md](PROJECT_STATE_A3_COMPLETE.md)** — A3 delivery record
-- **[HUMAN_ACTIONS.md](HUMAN_ACTIONS.md)** — Actions only you can do (secrets, GitHub, sign-off)
+- **[PROJECT_HANDOFF_A21.md](PROJECT_HANDOFF_A21.md)** — Post-A21 handoff for new threads
+- **[A22_PLANNING.md](A22_PLANNING.md)** — Ship readiness milestone
+- **[docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md)** — Human remote / PR / tag steps
+- **[CHANGELOG.md](CHANGELOG.md)** — Release notes
+- **[HUMAN_ACTIONS.md](HUMAN_ACTIONS.md)** — Secrets, GitHub accounts, push/tag
+- **[UI_PLANNING.md](UI_PLANNING.md)** — Personal control panel (acp-ui)
 
 ---
 
