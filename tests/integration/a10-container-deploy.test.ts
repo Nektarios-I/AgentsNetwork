@@ -17,6 +17,7 @@ describe("A10 container and deploy artifacts", () => {
     expect(dockerfile).toContain("FROM deps AS control-plane");
     expect(dockerfile).toContain("FROM deps AS worker");
     expect(dockerfile).toContain("pnpm install --frozen-lockfile");
+    expect(dockerfile).toContain(".npmrc");
     expect(dockerfile).toContain("apps/control-plane/src/main.ts");
     expect(dockerfile).toContain("apps/worker/src/main.ts");
   });
