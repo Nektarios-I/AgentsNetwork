@@ -300,7 +300,7 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
       source: "cursor",
       eventType: normalized.status,
       runId: normalized.runId,
-      payload: normalized,
+      payload: normalized as unknown as Record<string, unknown>,
       receivedAt: new Date().toISOString()
     } satisfies StoredWebhookDelivery);
 
@@ -328,7 +328,7 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
     await enqueueCursorWebhook(dependencies, {
       runId: normalized.runId,
       status: normalized.status,
-      payload: normalized,
+      payload: normalized as unknown as Record<string, unknown>,
       task,
       deliveryId
     });

@@ -1,4 +1,5 @@
 import { Queue } from "bullmq";
+import type { ConnectionOptions } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { Task } from "@acp/contracts";
 
@@ -42,24 +43,28 @@ export interface AdapterPollJobData {
   pollAttempt: number;
 }
 
+function asConnection(connection: RedisClient): ConnectionOptions {
+  return connection as unknown as ConnectionOptions;
+}
+
 export function createRunTaskQueue(connection: RedisClient): Queue<RunTaskJobData> {
-  return new Queue<RunTaskJobData>("run-task", { connection });
+  return new Queue<RunTaskJobData>("run-task", { connection: asConnection(connection) });
 }
 
 export function createReviewTaskQueue(connection: RedisClient): Queue<ReviewTaskJobData> {
-  return new Queue<ReviewTaskJobData>("review-task", { connection });
+  return new Queue<ReviewTaskJobData>("review-task", { connection: asConnection(connection) });
 }
 
 export function createSyncEventsQueue(connection: RedisClient): Queue<SyncEventsJobData> {
-  return new Queue<SyncEventsJobData>("sync-events", { connection });
+  return new Queue<SyncEventsJobData>("sync-events", { connection: asConnection(connection) });
 }
 
 export function createRemediationQueue(connection: RedisClient): Queue<RemediationJobData> {
-  return new Queue<RemediationJobData>("remediation", { connection });
+  return new Queue<RemediationJobData>("remediation", { connection: asConnection(connection) });
 }
 
 export function createAdapterPollQueue(connection: RedisClient): Queue<AdapterPollJobData> {
-  return new Queue<AdapterPollJobData>("adapter-poll", { connection });
+  return new Queue<AdapterPollJobData>("adapter-poll", { connection: asConnection(connection) });
 }
 
 export const runTaskQueueName = "run-task";

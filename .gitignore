@@ -3,7 +3,6 @@ dist/
 .env
 .env.local
 logs/
-pnpm-lock.yaml
 /.turbo
 **/.turbo/
 *.tsbuildinfo

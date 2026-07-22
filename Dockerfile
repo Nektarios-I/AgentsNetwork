@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 FROM node:22-alpine AS base
-RUN corepack enable && corepack prepare pnpm@8.6.0 --activate
+RUN corepack enable && corepack prepare pnpm@8.15.9 --activate
 WORKDIR /app
 
 FROM base AS deps

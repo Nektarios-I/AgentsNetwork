@@ -42,7 +42,7 @@ export async function processSyncEventsTask(
   }
 
   if (source === "cursor") {
-    const webhook = payload as NormalizedCursorWebhookEvent;
+    const webhook = payload as unknown as NormalizedCursorWebhookEvent;
     const { projection: updated, shouldResumeRunTask } = applyCursorWebhookToProjection(projection, webhook);
 
     await runProjectionStore.save(updated);

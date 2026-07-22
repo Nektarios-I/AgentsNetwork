@@ -12,7 +12,10 @@ const IN_FLIGHT_ADAPTER_STATES = new Set<AdapterStatusResult["state"]>([
 
 const SCAFFOLD_ADAPTER_IDS = new Set(["aider", "claude-code", "gemini-cli", "continue"]);
 
-const SCAFFOLD_CONFIG_KEYS: Record<string, keyof ResolvedIntegrationConfiguration["scaffold"]> = {
+const SCAFFOLD_CONFIG_KEYS: Record<
+  string,
+  Exclude<keyof ResolvedIntegrationConfiguration["scaffold"], "asyncEnabled">
+> = {
   aider: "aider",
   "claude-code": "claudeCode",
   "gemini-cli": "geminiCli",

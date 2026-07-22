@@ -19,7 +19,10 @@ const SCAFFOLD_ADAPTER_EXPORTS: Record<string, string> = {
   continue: "ContinueAdapter"
 };
 
-const SCAFFOLD_CONFIG_KEYS: Record<string, keyof ResolvedIntegrationConfiguration["scaffold"]> = {
+const SCAFFOLD_CONFIG_KEYS: Record<
+  string,
+  Exclude<keyof ResolvedIntegrationConfiguration["scaffold"], "asyncEnabled">
+> = {
   aider: "aider",
   "claude-code": "claudeCode",
   "gemini-cli": "geminiCli",
@@ -78,6 +81,7 @@ export async function resolveWorkerAdapter(
       model?: string;
       runtime?: "local" | "cloud";
       workspaceRoot?: string;
+      autoCreatePr?: boolean;
       recordStore?: AdapterRunRecordStore;
     }) => AgentAdapter;
 

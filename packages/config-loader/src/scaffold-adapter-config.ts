@@ -1,4 +1,6 @@
-export type IntegrationMode = "live" | "stub";
+import type { IntegrationMode } from "./integration-config.ts";
+
+export type { IntegrationMode };
 
 export interface ScaffoldAdapterIntegrationConfig {
   mode: IntegrationMode;

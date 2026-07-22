@@ -1,5 +1,5 @@
 import type { EvidenceBundle, EvidenceLevel } from "@acp/contracts";
-import { buildEvidenceBundle } from "./evidence-builder";
+import { buildEvidenceBundle } from "./evidence-builder.ts";
 import { deriveAdapterEvidenceLevel } from "./evidence-level.ts";
 
 export interface AdapterEvidenceBuildInput {

@@ -15,6 +15,7 @@
     "@acp/adapter-copilot-pr": "workspace:*",
     "@acp/adapter-cursor-agent": "workspace:*",
     "@acp/adapter-gemini-cli": "workspace:*",
+    "@acp/adapter-sdk": "workspace:*",
     "@acp/contracts": "workspace:*",
     "@acp/config-loader": "workspace:*",
     "@acp/evidence": "workspace:*",

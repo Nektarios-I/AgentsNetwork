@@ -87,7 +87,7 @@ All core dependencies have been researched and pinned for long-term stability:
 | Package    | Version | Notes                            |
 | ---------- | ------- | -------------------------------- |
 | Node       | >=18    | System LTS recommended           |
-| pnpm       | 8.6.0   | Stable workspace features        |
+| pnpm       | 8.15.9  | Stable workspace + lockfile for CI/Docker |
 | Turborepo  | ^1.11.0 | Build pipeline caching           |
 | TypeScript | ^5.6.0  | Modern TS 5.x                    |
 | Zod        | ^4.4.2  | Schema-first validation          |

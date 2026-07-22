@@ -83,7 +83,13 @@ function resolveRuntimeOptions(input: {
 
     return {
       cloud: {
-        repos: [input.repoSlug],
+        repos: [
+          {
+            url: input.repoSlug.includes("://")
+              ? input.repoSlug
+              : `https://github.com/${input.repoSlug}`
+          }
+        ],
         autoCreatePR: input.autoCreatePr ?? false,
         skipReviewerRequest: true
       }
@@ -93,7 +99,7 @@ function resolveRuntimeOptions(input: {
   return {
     local: {
       cwd: input.cwd ?? process.cwd(),
-      settingSources: [] as const
+      settingSources: []
     }
   };
 }

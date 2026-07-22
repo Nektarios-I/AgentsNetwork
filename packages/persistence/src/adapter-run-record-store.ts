@@ -1,5 +1,5 @@
 type Redis = {
-  set(key: string, value: string): Promise<void>;
+  set(key: string, value: string, ...args: unknown[]): Promise<unknown>;
   get(key: string): Promise<string | null | undefined>;
 };
 

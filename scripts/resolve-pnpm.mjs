@@ -22,7 +22,7 @@ export function resolvePnpmInvocation() {
 
   return {
     command: process.platform === "win32" ? "npx.cmd" : "npx",
-    prefixArgs: ["--yes", "pnpm@8.6.0"],
+    prefixArgs: ["--yes", "pnpm@8.15.9"],
     source: "npx-fallback",
     shell: process.platform === "win32"
   };

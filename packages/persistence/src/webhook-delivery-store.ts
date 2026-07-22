@@ -1,5 +1,5 @@
 type Redis = {
-  set(key: string, value: string, ...args: string[]): Promise<string | null | undefined>;
+  set(key: string, value: string, ...args: unknown[]): Promise<unknown>;
   get(key: string): Promise<string | null | undefined>;
   zadd(key: string, score: number, member: string): Promise<unknown>;
   zrevrange(key: string, start: number, stop: number): Promise<string[]>;

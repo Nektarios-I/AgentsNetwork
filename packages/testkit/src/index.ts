@@ -1,3 +1,3 @@
-export * from "./contract-test-harness";
-export * from "./fake-adapter";
-export * from "./fixture-loader";
+export * from "./contract-test-harness.ts";
+export * from "./fake-adapter.ts";
+export * from "./fixture-loader.ts";
