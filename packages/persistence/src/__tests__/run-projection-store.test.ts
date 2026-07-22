@@ -3,11 +3,32 @@ import { RunProjectionStore } from "../run-projection-store";
 
 class FakeRedis {
   private map = new Map<string, string>();
+  private zsets = new Map<string, Map<string, number>>();
+
   async set(key: string, value: string) {
     this.map.set(key, value);
   }
+
   async get(key: string) {
     return this.map.get(key);
+  }
+
+  async zadd(key: string, score: number, member: string) {
+    const zset = this.zsets.get(key) ?? new Map<string, number>();
+    zset.set(member, score);
+    this.zsets.set(key, zset);
+  }
+
+  async zrevrange(key: string, start: number, stop: number) {
+    const zset = this.zsets.get(key);
+    if (!zset) {
+      return [];
+    }
+
+    return [...zset.entries()]
+      .sort((left, right) => right[1] - left[1])
+      .slice(start, stop + 1)
+      .map(([member]) => member);
   }
 }
 
@@ -33,5 +54,33 @@ describe("RunProjectionStore", () => {
     expect(loaded).toBeDefined();
     expect(loaded?.run.id).toBe("run-1");
     expect(loaded?.adapterRunId).toBe("a-1");
+  });
+
+  it("lists recent runs in reverse chronological order", async () => {
+    const redis = new FakeRedis() as any;
+    const store = new RunProjectionStore(redis);
+
+    const older = {
+      run: { id: "run-older", taskId: "task-1", adapterId: "copilot-pr", state: "completed" } as any,
+      adapterRunId: "a-1",
+      evidenceBundleId: "e-1",
+      evidenceLevel: "partial",
+      nextAction: "complete",
+      workerSummary: "ok",
+      events: [],
+      updatedAt: "2026-07-14T10:00:00.000Z"
+    } as any;
+
+    const newer = {
+      ...older,
+      run: { id: "run-newer", taskId: "task-2", adapterId: "cursor-agent", state: "running" } as any,
+      updatedAt: "2026-07-15T10:00:00.000Z"
+    };
+
+    await store.save(older);
+    await store.save(newer);
+
+    const listed = await store.listRecent(10);
+    expect(listed.map((entry) => entry.id)).toEqual(["run-newer", "run-older"]);
   });
 });

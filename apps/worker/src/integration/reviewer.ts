@@ -1,0 +1,25 @@
+import type { PerplexityIntegrationConfig } from "@acp/config-loader";
+import type { EvidenceBundle, PolicyConfig, ReviewDecision, ReviewRequest, Task } from "@acp/contracts";
+import { createReviewerFromConfig, type ReviewerHandle } from "@acp/reviewer-perplexity";
+
+export function createReviewerFromIntegration(config: PerplexityIntegrationConfig): ReviewerHandle {
+  return createReviewerFromConfig({
+    mode: config.mode,
+    apiKey: config.apiKey,
+    model: config.model,
+    baseUrl: config.baseUrl
+  });
+}
+
+export async function runReview(
+  reviewer: ReviewerHandle,
+  request: ReviewRequest,
+  evidence: EvidenceBundle,
+  policy: PolicyConfig,
+  context?: { attempt: number; task: Task }
+): Promise<ReviewDecision> {
+  return reviewer.review(request, evidence, policy, {
+    attempt: context?.attempt ?? 0,
+    taskMetadata: context?.task.metadata
+  });
+}

@@ -1,0 +1,201 @@
+export interface CursorLaunchInput {
+  apiKey: string;
+  prompt: string;
+  model?: string;
+  runtime: "local" | "cloud";
+  cwd?: string;
+  repoSlug?: string;
+  autoCreatePr?: boolean;
+}
+
+export interface CursorLaunchResult {
+  agentId: string;
+  runId: string;
+  status: string;
+}
+
+export interface CursorRunStatusInput {
+  apiKey: string;
+  agentId: string;
+  runId: string;
+  runtime: "local" | "cloud";
+  cwd?: string;
+  probeTimeoutMs?: number;
+}
+
+export interface CursorRunStatusResult {
+  status: string;
+  pullRequestUrl?: string;
+}
+
+export interface CursorFollowupInput {
+  apiKey: string;
+  agentId: string;
+  prompt: string;
+  model?: string;
+  runtime: "local" | "cloud";
+  cwd?: string;
+  repoSlug?: string;
+  autoCreatePr?: boolean;
+}
+
+async function loadCursorSdk() {
+  try {
+    return await import("@cursor/sdk");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to load @cursor/sdk (${message}). Install workspace dependencies and set ACP_CURSOR_API_KEY for live mode.`
+    );
+  }
+}
+
+function resolveModel(model?: string) {
+  return { id: model ?? process.env.ACP_CURSOR_MODEL ?? "composer-2.5" };
+}
+
+function extractPullRequestUrl(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+
+  const record = value as Record<string, unknown>;
+  const candidates = [
+    record.pullRequestUrl,
+    record.pull_request_url,
+    record.prUrl,
+    (record.pullRequest as { url?: string } | undefined)?.url
+  ];
+
+  return candidates.find((candidate) => typeof candidate === "string" && candidate.length > 0) as string | undefined;
+}
+
+function resolveRuntimeOptions(input: {
+  runtime: "local" | "cloud";
+  cwd?: string;
+  repoSlug?: string;
+  autoCreatePr?: boolean;
+}) {
+  if (input.runtime === "cloud") {
+    if (!input.repoSlug) {
+      throw new Error("Cloud Cursor agent runtime requires a repository slug (owner/name).");
+    }
+
+    return {
+      cloud: {
+        repos: [
+          {
+            url: input.repoSlug.includes("://")
+              ? input.repoSlug
+              : `https://github.com/${input.repoSlug}`
+          }
+        ],
+        autoCreatePR: input.autoCreatePr ?? false,
+        skipReviewerRequest: true
+      }
+    };
+  }
+
+  return {
+    local: {
+      cwd: input.cwd ?? process.cwd(),
+      settingSources: []
+    }
+  };
+}
+
+export async function launchCursorAgentRun(input: CursorLaunchInput): Promise<CursorLaunchResult> {
+  const { Agent } = await loadCursorSdk();
+  const runtimeOptions = resolveRuntimeOptions(input);
+
+  const agent = await Agent.create({
+    apiKey: input.apiKey,
+    model: resolveModel(input.model),
+    ...runtimeOptions
+  });
+
+  try {
+    const run = await agent.send(input.prompt);
+    const runId = run.id;
+    const agentId = agent.agentId;
+
+    return {
+      agentId,
+      runId,
+      status: "running"
+    };
+  } finally {
+    if (typeof agent[Symbol.asyncDispose] === "function") {
+      await agent[Symbol.asyncDispose]();
+    }
+  }
+}
+
+export async function getCursorRunStatus(input: CursorRunStatusInput): Promise<CursorRunStatusResult> {
+  const { Agent } = await loadCursorSdk();
+  const probeTimeoutMs = input.probeTimeoutMs ?? 300;
+
+  try {
+    const run = await Agent.getRun(input.runId, {
+      apiKey: input.apiKey,
+      runtime: input.runtime,
+      agentId: input.agentId,
+      ...(input.runtime === "local" && input.cwd ? { cwd: input.cwd } : {})
+    });
+
+    const directStatus = (run as { status?: string }).status;
+    if (directStatus && directStatus !== "running") {
+      return {
+        status: directStatus,
+        pullRequestUrl: extractPullRequestUrl(run)
+      };
+    }
+
+    if (run.supports("wait")) {
+      const result = await Promise.race([
+        run.wait(),
+        new Promise<{ status: "running" }>((resolve) => setTimeout(() => resolve({ status: "running" }), probeTimeoutMs))
+      ]);
+
+      const status = (result as { status?: string }).status ?? "running";
+      return {
+        status,
+        pullRequestUrl: extractPullRequestUrl(result)
+      };
+    }
+  } catch {
+    // Run may still be in flight; treat as running for poll loop.
+  }
+
+  return { status: "running" };
+}
+
+export async function sendCursorAgentFollowup(input: CursorFollowupInput): Promise<{ runId: string; status: string; pullRequestUrl?: string }> {
+  const { Agent } = await loadCursorSdk();
+  const runtimeOptions = resolveRuntimeOptions({
+    runtime: input.runtime,
+    cwd: input.cwd,
+    repoSlug: input.repoSlug,
+    autoCreatePr: input.autoCreatePr
+  });
+
+  const agent = await Agent.resume(input.agentId, {
+    apiKey: input.apiKey,
+    model: resolveModel(input.model),
+    ...runtimeOptions
+  });
+
+  try {
+    const run = await agent.send(input.prompt);
+    const result = await run.wait();
+    return {
+      runId: result.id ?? run.id,
+      status: result.status,
+      pullRequestUrl: extractPullRequestUrl(result)
+    };
+  } finally {
+    if (typeof agent[Symbol.asyncDispose] === "function") {
+      await agent[Symbol.asyncDispose]();
+    }
+  }
+}

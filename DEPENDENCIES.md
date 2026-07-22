@@ -3,7 +3,7 @@ Pinned dependency choices and rationale
 Selected versions (chosen for long-term stability and broad compatibility):
 
 - Node: use system Node >=18 (recommend using latest Active LTS available locally).
-- pnpm: 8.6.0 — modern pnpm with stable workspace features and minimal hoisting.
+- pnpm: 8.15.9 — modern pnpm with stable workspace features and committed lockfile for CI/Docker.
 - Turborepo (`turbo`): ^1.11.0 — stable Turborepo release for pipeline caching.
 - TypeScript: ^5.6.0 — stable TypeScript 5.x for good IDE support and performance.
 - Zod: ^4.4.2 — Zod 4.x is current major and used for schema-first contracts.

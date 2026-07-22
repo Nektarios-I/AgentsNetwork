@@ -1,6 +1,6 @@
 import type { EvidenceBundle, PolicyConfig, ReviewDecision } from "@acp/contracts";
-import { shouldEscalateRun } from "./escalation-rules";
-import { evaluateBooleanRule, type RuleEvaluation } from "./rule-evaluator";
+import { shouldEscalateRun } from "./escalation-rules.ts";
+import { evaluateBooleanRule, type RuleEvaluation } from "./rule-evaluator.ts";
 
 export interface PolicyEvaluationResult {
   allowed: boolean;

@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-docker-compose down
+node scripts/dev-down.mjs "$@"

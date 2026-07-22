@@ -31,6 +31,9 @@ validation:
   requireChecksSummary: true
   requireChangeSummary: true
   requireWorkerSummary: true
+  requiredGitHubChecks:
+    - "ci"
+    - "lint"
 
 actions:
   onApprove: "complete"

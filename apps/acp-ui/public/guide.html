@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Guide — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Guide">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Human actions guide</h1>
+    <p>Checklist parsed from <code>HUMAN_ACTIONS.md</code> — things only you can do.</p>
+
+    <div id="sections"></div>
+    <div id="message" class="message" hidden></div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage } = window.acpUi;
+    const sectionsEl = document.getElementById("sections");
+    const messageEl = document.getElementById("message");
+
+    async function loadGuide() {
+      const { body } = await apiFetch("/api/human-actions");
+
+      if (!body.ok) {
+        showMessage(messageEl, body.error || "Failed to load guide", "error");
+        return;
+      }
+
+      let html = "";
+      for (const section of body.sections) {
+        html += `<h2>${section.title}</h2><table><thead><tr><th>#</th><th>Action</th><th>Details</th></tr></thead><tbody>`;
+        for (const item of section.items) {
+          html += `<tr><td class="mono">${item.id}</td><td>${item.action}</td><td>${item.detail}</td></tr>`;
+        }
+        html += "</tbody></table>";
+      }
+
+      html += `<p class="hint-box">See also: ${body.docs.map((d) => `<code>${d}</code>`).join(", ")}</p>`;
+      sectionsEl.innerHTML = html;
+    }
+
+    loadGuide();
+  </script>
+</body>
+</html>

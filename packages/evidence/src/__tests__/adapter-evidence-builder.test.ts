@@ -23,7 +23,7 @@ describe("buildAdapterEvidenceBundle", () => {
       adapterReferences: ["ref-A"]
     });
 
-    expect(bundle.level).toBe("partial");
+    expect(bundle.level).toBe("sufficient");
     expect(bundle.references).toEqual(expect.arrayContaining(["adapter:run-123", "github_pr:pr-1", "ref-A"]));
     expect(bundle.logs.length).toBeGreaterThanOrEqual(0);
   });

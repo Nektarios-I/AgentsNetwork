@@ -1,11 +1,10 @@
 import type { EvidenceLevel, Event, Run } from "@acp/contracts";
 
-// Avoid depending on ioredis types at the package boundary to keep this
-// package lightweight for tests and consumers. Use a minimal Redis-like
-// interface for the methods we need.
 type Redis = {
-  set(key: string, value: string): Promise<void>;
+  set(key: string, value: string): Promise<unknown>;
   get(key: string): Promise<string | null | undefined>;
+  zadd(key: string, score: number, member: string): Promise<unknown>;
+  zrevrange(key: string, start: number, stop: number): Promise<string[]>;
 };
 
 export type RunProjectionNextAction = "complete" | "remediate" | "retry" | "escalate" | "cancel";
@@ -21,11 +20,26 @@ export interface RunProjection {
   updatedAt: string;
 }
 
+export interface RunSummary {
+  id: string;
+  taskId: string;
+  adapterId: string;
+  state: Run["state"];
+  updatedAt: string;
+}
+
 export class RunProjectionStore {
-  constructor(private readonly redis: Redis) {}
+  private readonly redis: Redis;
+  private readonly indexKey = "run-projection:index";
+
+  constructor(redis: Redis) {
+    this.redis = redis;
+  }
 
   async save(projection: RunProjection): Promise<void> {
     await this.redis.set(this.key(projection.run.id), JSON.stringify(projection));
+    const score = Date.parse(projection.updatedAt);
+    await this.redis.zadd(this.indexKey, Number.isFinite(score) ? score : Date.now(), projection.run.id);
   }
 
   async findByRunId(runId: string): Promise<RunProjection | undefined> {
@@ -35,6 +49,60 @@ export class RunProjectionStore {
     }
 
     return JSON.parse(raw) as RunProjection;
+  }
+
+  async listRecent(limit = 20): Promise<RunSummary[]> {
+    const boundedLimit = Math.min(Math.max(limit, 1), 100);
+    const runIds = await this.redis.zrevrange(this.indexKey, 0, boundedLimit - 1);
+    const summaries: RunSummary[] = [];
+
+    for (const runId of runIds) {
+      const projection = await this.findByRunId(runId);
+      if (!projection) {
+        continue;
+      }
+
+      summaries.push({
+        id: projection.run.id,
+        taskId: projection.run.taskId,
+        adapterId: projection.run.adapterId,
+        state: projection.run.state,
+        updatedAt: projection.updatedAt
+      });
+    }
+
+    return summaries;
+  }
+
+  async appendEvents(
+    runId: string,
+    events: Event[],
+    runPatch?: Partial<Run> & { metadata?: Record<string, unknown> }
+  ): Promise<RunProjection | undefined> {
+    const existing = await this.findByRunId(runId);
+    if (!existing) {
+      return undefined;
+    }
+
+    const mergedMetadata = {
+      ...(existing.run.metadata ?? {}),
+      ...(runPatch?.metadata ?? {})
+    };
+
+    const updated: RunProjection = {
+      ...existing,
+      run: {
+        ...existing.run,
+        ...runPatch,
+        metadata: mergedMetadata,
+        updatedAt: new Date().toISOString()
+      },
+      events: [...existing.events, ...events],
+      updatedAt: new Date().toISOString()
+    };
+
+    await this.save(updated);
+    return updated;
   }
 
   private key(runId: string): string {

@@ -1,72 +1,99 @@
 # Agent Control Plane
 
-Monorepo for orchestrating bounded development tasks between worker agents (like Copilot) and reviewer agents, with a focus on correctness, consistency, and contract-driven architecture.
+Monorepo for orchestrating bounded development tasks between worker agents and reviewer agents, with a contracts-first architecture and review-gated execution.
 
-## Quick Start
+## Quick Start (Windows + WSL)
 
-See **[ENVIRONMENT.md](ENVIRONMENT.md)** for a complete environment overview.
+```powershell
+# 1. Bootstrap (once)
+node scripts/bootstrap.mjs
 
-See **[SETUP.md](SETUP.md)** for bootstrap and testing instructions.
+# 2. Start full stack (Redis + control-plane + worker)
+node scripts/dev.mjs
+
+# 3. Submit a task (separate terminal)
+node scripts/dev-cli.mjs task submit --objective "smoke test" --policy local-dev-policy
+node scripts/dev-cli.mjs run follow <runId>
+
+# 4. Stop stack
+node scripts/dev-down.mjs
+```
+
+**Optional — Web UI** (personal control panel; CLI remains the source of truth):
+
+```powershell
+pnpm -F acp-ui dev
+# → http://127.0.0.1:3080/stack.html
+```
+
+See **[UI_PLANNING.md](UI_PLANNING.md)** and **[apps/acp-ui/README.md](apps/acp-ui/README.md)**.
+
+No global `pnpm`, `corepack`, or Docker required. Redis runs in WSL; Node apps run on Windows.
+
+See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPMENT.md)** for day-to-day workflow.
 
 ## Project Status
 
-**Base environment is scaffolded and verified:**
+**Branch:** `a2-operational-foundation`  
+**Package version:** `0.2.0` (release tag `v0.2.0` is human-pushed — see [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md))
 
-- ✅ Root monorepo infrastructure (pnpm, Turborepo, TypeScript)
-- ✅ Core packages stubbed (`contracts`, infrastructure stubs)
-- ✅ HTTP server app scaffolded (Fastify, health endpoint)
-- ✅ Queue worker app scaffolded (BullMQ, Redis)
-- ✅ All dependencies pinned and installed
-- ✅ TypeScript types validated
+| Milestone | Status |
+|-----------|--------|
+| **A1–A8** | Complete — vertical slice through async adapter polling |
+| **A9–A13** | Complete — metrics, containers/Helm, OTEL, cosign, SBOM |
+| **A14–A18** | Complete — run history, scaffold live CLI, logs, check gates |
+| **A19–A21** | Complete — webhook dedup/replay + retention |
+| **A22** | Complete — ship readiness docs, changelog, release gate prep |
+| **UI** | Optional personal control panel (`apps/acp-ui`); separate track from core |
 
-**Next focus:** Implement contract schemas (Run, Evidence, Review, Agent, Policy, Event) and orchestrator logic.
+**Next (human):** create GitHub `origin`, push branch, open PR, optionally tag `v0.2.0`.  
+**Next (core product, A23+):** operator test hardening, live smoke with secrets, or per-repo check policy if multi-repo ops require it.
 
-## Key Files for New Agents
+### Highlights by era
 
-- **[ENVIRONMENT.md](ENVIRONMENT.md)** — Complete snapshot of what's been built and how to proceed
-- **[AGENTS.md](AGENTS.md)** — Operating rules and contract discipline
-- **[DEPENDENCIES.md](DEPENDENCIES.md)** — Pinned versions and why they were chosen
-- **[.github/copilot-instructions.md](.github/copilot-instructions.md)** — Repository-wide coding expectations
+| Era | What you get |
+|-----|--------------|
+| A3 | Stub/live GitHub, Perplexity, webhooks, policy YAML |
+| A7–A8 | Cursor SDK adapter, async poll, cloud PR option |
+| A9–A13 | Prometheus/OTEL, K8s/Helm/images, GHCR release + SBOM |
+| A14–A18 | `GET /runs`, log tail/offsets, `requiredGitHubChecks` |
+| A19–A21 | Delivery dedup/replay + retention TTL/index prune |
+| A22 | Version `0.2.0`, changelog, handoff + ship checklist |
+
+## Common Commands
+
+| Command | Purpose |
+|---------|---------|
+| `node scripts/bootstrap.mjs` | Install deps, typecheck, test, preflight |
+| `node scripts/dev.mjs` | Start Redis + apps with log capture |
+| `node scripts/dev-cli.mjs task submit` | Queue a task |
+| `node scripts/logs.mjs --follow` | Tail service logs |
+| `pnpm test` | Unit + integration tests |
+| `pnpm test:e2e` | End-to-end stack test (port 3099) |
+| `node scripts/diagnose-startup.mjs -- --phase ready` | Check Redis + ports |
+| `pnpm -F acp-ui dev` | Personal control panel (port 3080) |
 
 ## Architecture Principles
 
-- **Contracts-first:** All shared data shapes live in `packages/contracts` (Zod schemas)
-- **Minimal abstractions:** Reuse existing types; don't duplicate
-- **Explicit validation:** Schema-driven, no silent failures
-- **Provider agnostic:** GitHub, Perplexity, agents are adapted via thin boundary layers
+- **Contracts-first:** Shared shapes in `packages/contracts` (Zod)
+- **Adapter-driven workers:** `packages/adapter-*` behind `adapter-sdk`
+- **Review-gated:** Orchestrator enforces review before completion
+- **Self-contained:** Project-local toolchain, `.env`, WSL Redis layer
 
-## Running Locally
+## Key Docs
 
-```powershell
-# Install dependencies
-pnpm install
-
-# Verify setup
-pnpm -w run typecheck
-pnpm -w run smoke
-
-# Start Redis
-docker-compose up -d redis
-
-# Terminal 1: HTTP server
-pnpm -F apps-control-plane run dev
-
-# Terminal 2: Queue worker
-pnpm -F apps-worker run dev
-
-# Terminal 3: Test
-curl http://localhost:3000/health
-```
-
-## For New Agents
-
-1. Read **[ENVIRONMENT.md](ENVIRONMENT.md)** first
-2. Follow **[AGENTS.md](AGENTS.md)** working style
-3. Extend **`packages/contracts`** before implementing logic
-4. Keep changes small and reviewable
-5. Validate explicitly (don't claim tests passed unless you ran them)
+- **[SETUP.md](SETUP.md)** — Bootstrap, dev stack, troubleshooting
+- **[DEVELOPMENT.md](DEVELOPMENT.md)** — Logging, testing, scripts reference
+- **[DEPLOYMENT.md](DEPLOYMENT.md)** — Containers, Helm, release images
+- **[AGENTS.md](AGENTS.md)** — Agent operating rules
+- **[PROJECT_HANDOFF_A21.md](PROJECT_HANDOFF_A21.md)** — Post-A21 handoff for new threads
+- **[A22_PLANNING.md](A22_PLANNING.md)** — Ship readiness milestone
+- **[docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md)** — Human remote / PR / tag steps
+- **[CHANGELOG.md](CHANGELOG.md)** — Release notes
+- **[HUMAN_ACTIONS.md](HUMAN_ACTIONS.md)** — Secrets, GitHub accounts, push/tag
+- **[UI_PLANNING.md](UI_PLANNING.md)** — Personal control panel (acp-ui)
 
 ---
 
-**Last updated:** May 3, 2026
-**Status:** Base environment scaffolded and verified. Ready for contract and orchestrator implementation.
+**Last updated:** July 2026  
+**Branch:** `a2-operational-foundation`

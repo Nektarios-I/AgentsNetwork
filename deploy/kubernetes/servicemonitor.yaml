@@ -1,0 +1,40 @@
+# Requires Prometheus Operator CRDs in the cluster.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: acp-control-plane
+  namespace: agent-control-plane
+  labels:
+    app.kubernetes.io/name: acp
+    app.kubernetes.io/component: control-plane
+spec:
+  namespaceSelector:
+    matchNames:
+      - agent-control-plane
+  selector:
+    matchLabels:
+      app: acp-control-plane
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: acp-worker
+  namespace: agent-control-plane
+  labels:
+    app.kubernetes.io/name: acp
+    app.kubernetes.io/component: worker
+spec:
+  namespaceSelector:
+    matchNames:
+      - agent-control-plane
+  selector:
+    matchLabels:
+      app: acp-worker
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s

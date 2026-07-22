@@ -1,5 +1,5 @@
 import { ReviewDecisionSchema } from "@acp/contracts";
-import { normalizeDecision, normalizeSeverity, normalizeVerdict } from "./verdict-normalizer";
+import { normalizeDecision, normalizeSeverity, normalizeVerdict } from "./verdict-normalizer.ts";
 
 export function parseReviewerResponse(raw: unknown) {
   if (typeof raw === "string") {

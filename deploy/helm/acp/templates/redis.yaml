@@ -1,0 +1,45 @@
+{{- if and .Values.redis.enabled (not .Values.redis.externalUrl) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acp-redis
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app: acp-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: acp-redis
+  template:
+    metadata:
+      labels:
+        app: acp-redis
+        {{- include "acp.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: redis
+          image: {{ .Values.images.redis | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - containerPort: 6379
+              name: redis
+          command: ["redis-server", "--loglevel", "warning"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: acp-redis
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app: acp-redis
+spec:
+  selector:
+    app: acp-redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+      name: redis
+{{- end }}

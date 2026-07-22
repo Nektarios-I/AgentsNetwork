@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Policies — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Policies">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Policies</h1>
+    <p>Read-only view of <code>config/policies/*.yaml</code>.</p>
+
+    <label for="policy-select">Policy</label>
+    <select id="policy-select"></select>
+
+    <div class="actions">
+      <button id="btn-load" class="primary" type="button">Load</button>
+    </div>
+
+    <pre id="policy-content" class="log-lines">—</pre>
+    <div id="message" class="message" hidden></div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage } = window.acpUi;
+    const selectEl = document.getElementById("policy-select");
+    const contentEl = document.getElementById("policy-content");
+    const messageEl = document.getElementById("message");
+
+    async function loadPolicyList() {
+      const { body } = await apiFetch("/api/policies");
+      if (!body.ok) return;
+
+      selectEl.innerHTML = body.policies.map((name) => `<option value="${name}">${name}</option>`).join("");
+      if (body.policies.length > 0) {
+        loadPolicy(body.policies[0]);
+      }
+    }
+
+    async function loadPolicy(name) {
+      const { body } = await apiFetch(`/api/policies/${encodeURIComponent(name)}`);
+      if (body.ok) {
+        contentEl.textContent = body.content;
+        showMessage(messageEl, `Loaded ${name}`, "success");
+      } else {
+        showMessage(messageEl, body.error || "Failed", "error");
+      }
+    }
+
+    document.getElementById("btn-load").addEventListener("click", () => loadPolicy(selectEl.value));
+    selectEl.addEventListener("change", () => loadPolicy(selectEl.value));
+
+    loadPolicyList();
+  </script>
+</body>
+</html>

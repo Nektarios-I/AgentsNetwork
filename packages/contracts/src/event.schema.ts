@@ -11,6 +11,7 @@ export const EventTypeSchema = z.enum([
   "review_requested",
   "review_completed",
   "remediation_requested",
+  "remediation_followup_sent",
   "run_approved",
   "run_completed",
   "run_failed",

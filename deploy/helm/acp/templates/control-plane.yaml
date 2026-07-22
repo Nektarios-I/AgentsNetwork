@@ -1,0 +1,65 @@
+{{- $secretName := default "acp-secrets" .Values.secrets.existingSecretName }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acp-control-plane
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app: acp-control-plane
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: {{ .Values.replicaCount.controlPlane }}
+  selector:
+    matchLabels:
+      app: acp-control-plane
+  template:
+    metadata:
+      labels:
+        app: acp-control-plane
+        {{- include "acp.labels" . | nindent 8 }}
+        app.kubernetes.io/component: control-plane
+    spec:
+      containers:
+        - name: control-plane
+          image: {{ .Values.images.controlPlane | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - containerPort: 3000
+              name: http
+          envFrom:
+            - configMapRef:
+                name: acp-config
+            - secretRef:
+                name: {{ $secretName }}
+          env:
+            - name: ACP_OTEL_SERVICE_NAME
+              value: acp-control-plane
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: acp-control-plane
+  namespace: {{ include "acp.namespace" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app: acp-control-plane
+spec:
+  selector:
+    app: acp-control-plane
+  ports:
+    - port: 80
+      targetPort: 3000
+      name: http

@@ -4,7 +4,11 @@ export interface GitHubClientConfig {
 }
 
 export class GitHubClient {
-  constructor(private readonly config: GitHubClientConfig) {}
+  private readonly config: GitHubClientConfig;
+
+  constructor(config: GitHubClientConfig) {
+    this.config = config;
+  }
 
   async request(path: string, init: RequestInit = {}): Promise<Response> {
     const baseUrl = this.config.baseUrl ?? "https://api.github.com";

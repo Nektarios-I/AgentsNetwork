@@ -1,0 +1,10 @@
+apiVersion: v2
+name: acp
+description: Agent Control Plane — task orchestration, review, and remediation
+type: application
+version: 0.1.0
+appVersion: "0.0.0"
+keywords:
+  - agents
+  - orchestration
+  - github

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stack — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Stack">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Stack</h1>
+
+    <div id="status-card" class="status-card">Loading status…</div>
+
+    <div class="actions">
+      <button id="btn-start-cp" type="button">Start control-plane only</button>
+      <button id="btn-start-worker" type="button">Start worker only</button>
+      <button id="btn-dev-up" type="button">Dev up (infra)</button>
+      <button id="btn-start" class="primary" type="button">Start stack</button>
+      <button id="btn-stop" type="button">Stop stack</button>
+      <button id="btn-stop-infra" type="button">Stop + Docker</button>
+      <button id="btn-redis" type="button">Start Redis</button>
+      <button id="btn-diagnose" type="button">Diagnose (ready)</button>
+      <button id="btn-diagnose-preflight" type="button">Diagnose (preflight)</button>
+      <button id="btn-refresh" type="button">Refresh</button>
+    </div>
+
+    <div id="message" class="message" hidden></div>
+
+    <h2>Diagnosis</h2>
+    <pre id="diagnose-output" class="mono">—</pre>
+
+    <details id="command-output" class="command-output" hidden>
+      <summary>Command output</summary>
+      <pre></pre>
+    </details>
+
+    <div class="hint-box">
+      <strong>First time / broken deps?</strong>
+      <p>Run bootstrap once from repo root, then return here:</p>
+      <pre><code>node scripts/bootstrap.mjs</code></pre>
+      <p>See also <a href="/tools.html">Tools</a> for bootstrap, tests, and env check. Docs: <code>HUMAN_ACTIONS.md</code>, <code>DEVELOPMENT.md</code>.</p>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage, showCommandOutput } = window.acpUi;
+    const statusCard = document.getElementById("status-card");
+    const messageEl = document.getElementById("message");
+    const outputEl = document.getElementById("command-output");
+    const diagnoseEl = document.getElementById("diagnose-output");
+    const btnStart = document.getElementById("btn-start");
+    const btnStop = document.getElementById("btn-stop");
+    const btnRedis = document.getElementById("btn-redis");
+    const btnStartCp = document.getElementById("btn-start-cp");
+    const btnStartWorker = document.getElementById("btn-start-worker");
+    const btnDevUp = document.getElementById("btn-dev-up");
+    const btnDiagnose = document.getElementById("btn-diagnose");
+    const btnDiagnosePreflight = document.getElementById("btn-diagnose-preflight");
+    const btnStopInfra = document.getElementById("btn-stop-infra");
+    const btnRefresh = document.getElementById("btn-refresh");
+
+    function setButtonsDisabled(disabled) {
+      btnStart.disabled = disabled;
+      btnStop.disabled = disabled;
+      btnStopInfra.disabled = disabled;
+      btnRedis.disabled = disabled;
+      btnDevUp.disabled = disabled;
+      btnStartCp.disabled = disabled;
+      btnStartWorker.disabled = disabled;
+    }
+
+    function renderStatus(body) {
+      if (!body.ok) {
+        statusCard.innerHTML = `<p class="status-down">Error: ${body.error || "unknown"}</p>`;
+        return;
+      }
+
+      const stackLabel = body.stackUp
+        ? '<span class="status-up">UP</span>'
+        : '<span class="status-down">DOWN</span>';
+
+      const redisClass = body.redis.reachable ? "status-up" : "status-down";
+
+      let html = `<p>Stack: ${stackLabel}</p>`;
+      html += `<p>Redis: <span class="${redisClass}">${body.redis.reachable ? "reachable" : "NOT reachable"}</span> (127.0.0.1:6379)</p>`;
+      if (!body.redis.reachable) {
+        html += '<p><strong>Tip:</strong> Start Redis before starting the stack.</p>';
+      }
+      html += `<p>Control-plane health: <a href="${body.health.url}" target="_blank">${body.health.url}</a> — ${body.health.reachable ? body.health.status || "ok" : "unreachable"}</p>`;
+
+      if (body.session) {
+        html += `<p class="mono">Session: ${body.session.id}</p>`;
+        html += `<p class="mono">Path: ${body.session.sessionPath || "—"}</p>`;
+        html += "<table><thead><tr><th>Process</th><th>PID</th><th>Alive</th></tr></thead><tbody>";
+        for (const [name, proc] of Object.entries(body.session.processes)) {
+          html += `<tr><td>${name}</td><td class="mono">${proc.pid}</td><td>${proc.alive ? "yes" : "no"}</td></tr>`;
+        }
+        html += "</tbody></table>";
+      } else {
+        html += "<p>No active dev session.</p>";
+      }
+
+      statusCard.innerHTML = html;
+    }
+
+    async function loadStatus() {
+      const { body } = await apiFetch("/api/stack/status");
+      renderStatus(body);
+    }
+
+    async function runAction(path, label, body) {
+      setButtonsDisabled(true);
+      showMessage(messageEl, `${label}…`, "info");
+      outputEl.hidden = true;
+
+      const { body: result } = await apiFetch(path, {
+        method: "POST",
+        body: body ? JSON.stringify(body) : undefined
+      });
+
+      if (result.ok) {
+        showMessage(messageEl, result.message || "Done", "success");
+      } else {
+        showMessage(messageEl, result.error || "Failed", "error");
+        showCommandOutput(outputEl, result);
+      }
+
+      setButtonsDisabled(false);
+      await loadStatus();
+    }
+
+    async function loadDiagnose(phase) {
+      showMessage(messageEl, `Running diagnose (${phase})…`, "info");
+      const { body } = await apiFetch(`/api/stack/diagnose?phase=${encodeURIComponent(phase)}`);
+
+      if (body.lines) {
+        diagnoseEl.textContent = body.lines.join("\n");
+      }
+
+      if (body.ok) {
+        showMessage(messageEl, "Diagnosis passed", "success");
+        outputEl.hidden = true;
+      } else {
+        showMessage(messageEl, body.error || "Diagnosis failed", "error");
+        showCommandOutput(outputEl, body);
+      }
+    }
+
+    async function runStartApp(app, label) {
+      setButtonsDisabled(true);
+      showMessage(messageEl, `${label}…`, "info");
+      outputEl.hidden = true;
+
+      const { body: result } = await apiFetch("/api/stack/start-app", {
+        method: "POST",
+        body: JSON.stringify({ app })
+      });
+
+      if (result.ok) {
+        showMessage(messageEl, result.message || "Done", "success");
+      } else {
+        showMessage(messageEl, result.error || "Failed", "error");
+        showCommandOutput(outputEl, result);
+      }
+
+      setButtonsDisabled(false);
+      await loadStatus();
+    }
+
+    btnDevUp.addEventListener("click", () => runAction("/api/stack/dev-up", "Running dev-up"));
+    btnStartCp.addEventListener("click", () => runStartApp("control-plane", "Starting control-plane"));
+    btnStartWorker.addEventListener("click", () => runStartApp("worker", "Starting worker"));
+    btnStart.addEventListener("click", () => runAction("/api/stack/start", "Starting stack"));
+    btnStop.addEventListener("click", () => runAction("/api/stack/stop", "Stopping stack"));
+    btnStopInfra.addEventListener("click", () => runAction("/api/stack/stop", "Stopping stack + Docker", { infra: true }));
+    btnRedis.addEventListener("click", () => runAction("/api/stack/redis-start", "Starting Redis"));
+    btnDiagnose.addEventListener("click", () => loadDiagnose("ready"));
+    btnDiagnosePreflight.addEventListener("click", () => loadDiagnose("preflight"));
+    btnRefresh.addEventListener("click", loadStatus);
+
+    loadStatus();
+    setInterval(loadStatus, 5000);
+  </script>
+</body>
+</html>

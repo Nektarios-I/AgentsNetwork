@@ -1,5 +1,5 @@
-import { createConsoleLogger } from "./logger";
-import { createInMemoryMetricRegistry } from "./metrics";
+import { createConsoleLogger } from "./logger.ts";
+import { createInMemoryMetricRegistry } from "./metrics.ts";
 
 export interface TelemetryBundle {
   logger: ReturnType<typeof createConsoleLogger>;

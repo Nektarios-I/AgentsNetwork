@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: acp-ingress
+  namespace: agent-control-plane
+spec:
+  rules:
+    - host: acp.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: acp-control-plane
+                port:
+                  number: 80
