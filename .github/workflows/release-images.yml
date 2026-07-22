@@ -57,8 +57,9 @@ jobs:
       - name: Generate SBOM
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          IMAGE: ghcr.io/${{ github.repository }}/acp-${{ matrix.target }}@${{ DIGEST }}
-        run: syft "${IMAGE}" -o spdx-json=sbom-${{ matrix.target }}.spdx.json
+        run: |
+          IMAGE="ghcr.io/${{ github.repository }}/acp-${{ matrix.target }}@${DIGEST}"
+          syft "${IMAGE}" -o spdx-json=sbom-${{ matrix.target }}.spdx.json
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@v4
