@@ -35,6 +35,13 @@ validation:
     - "ci"
     - "lint"
 
+collaboration:
+  max_identical_blocking_cycles: 2
+  skip_reviewer_on_local_failures: true
+  compact_review_context: true
+  max_log_chars_in_review_prompt: 3000
+  max_diff_chars_in_review_prompt: 6000
+
 risk:
   default_tier: high
   floor_tier: medium

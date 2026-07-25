@@ -28,10 +28,18 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
         phase: projection.run.phase,
         actor: projection.run.actor,
         cycle: projection.run.cycle ?? projection.run.currentAttempt,
+        cycle_reason:
+          projection.collaboration_summary?.current_reason ??
+          (projection.run.metadata?.cycle_reason as string | undefined),
         waiting: projection.run.waiting,
         next_action: projection.nextAction,
         worker_summary: projection.workerSummary,
         last_review_verdict: projection.last_review_verdict,
+        findings:
+          projection.collaboration_summary?.unresolved_findings ??
+          (projection.run.metadata?.findings as unknown[] | undefined) ??
+          [],
+        collaboration_summary: projection.collaboration_summary,
         attention: {
           approval_id:
             projection.run.waiting?.kind === "approval" ? projection.run.waiting.ref_id : undefined,

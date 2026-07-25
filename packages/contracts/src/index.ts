@@ -1,5 +1,6 @@
 export * from "./agent.schema.ts";
 export * from "./approval.schema.ts";
+export * from "./collaboration.schema.ts";
 export * from "./evidence.schema.ts";
 export * from "./event.schema.ts";
 export * from "./human-request.schema.ts";

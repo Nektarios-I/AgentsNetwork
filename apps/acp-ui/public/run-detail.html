@@ -129,10 +129,17 @@
         const terminal = body.terminal;
         const stateClass = terminal ? "status-up" : "";
         const run = body.run || {};
+        const findings = Array.isArray(run.findings) ? run.findings : [];
+        const findingsHtml = findings.length
+          ? `<ul>${findings.slice(0, 8).map((f) => `<li><code>${f.classification || "?"}</code> ${f.summary || ""}</li>`).join("")}</ul>`
+          : "<p>No unresolved findings.</p>";
         stateCard.innerHTML = `
           <p>State: <strong class="${stateClass}">${body.state}</strong>${terminal ? " (terminal)" : " (polling every 2s)"}</p>
-          <p>risk_tier=${run.risk_tier || "—"} · phase=${run.phase || "—"} · actor=${run.actor || "—"} · cycle=${run.cycle ?? run.currentAttempt ?? "—"}</p>
+          <p>risk_tier=${run.risk_tier || "—"} · phase=${run.phase || "—"} · actor=${run.actor || "—"} · cycle=${run.cycle ?? run.currentAttempt ?? "—"} (${run.cycle_reason || "—"})</p>
           <p>next_action=${run.next_action || "—"} · last_review_verdict=${run.last_review_verdict || "—"}</p>
+          <p><strong>Findings</strong></p>
+          ${findingsHtml}
+          <p>${run.collaboration_summary?.compact_summary || ""}</p>
         `;
 
         if (run.waiting) {

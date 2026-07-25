@@ -1,4 +1,4 @@
-import type { EvidenceLevel, Event, Run, Task } from "@acp/contracts";
+import type { CollaborationSummary, EvidenceLevel, Event, Run, Task } from "@acp/contracts";
 
 type Redis = {
   set(key: string, value: string): Promise<unknown>;
@@ -25,6 +25,7 @@ export interface RunProjection {
   nextAction: RunProjectionNextAction;
   workerSummary: string;
   last_review_verdict?: string;
+  collaboration_summary?: CollaborationSummary;
   events: Event[];
   updatedAt: string;
 }

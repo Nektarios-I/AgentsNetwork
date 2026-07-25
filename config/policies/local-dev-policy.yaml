@@ -29,6 +29,13 @@ validation:
   requireChangeSummary: true
   requireWorkerSummary: false
 
+collaboration:
+  max_identical_blocking_cycles: 3
+  skip_reviewer_on_local_failures: true
+  compact_review_context: true
+  max_log_chars_in_review_prompt: 6000
+  max_diff_chars_in_review_prompt: 12000
+
 risk:
   default_tier: medium
   floor_tier: low

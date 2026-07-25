@@ -1,4 +1,11 @@
-import type { EvidenceBundle, PolicyConfig, ReviewDecision, Run, Task } from "@acp/contracts";
+import type {
+  CollaborationSummary,
+  EvidenceBundle,
+  PolicyConfig,
+  ReviewDecision,
+  Run,
+  Task
+} from "@acp/contracts";
 import { createTaskPlan } from "./task-planner.ts";
 import { evaluateReviewGate } from "./review-gate.ts";
 import { evaluateGitHubCheckGate } from "./github-check-gate.ts";
@@ -6,6 +13,12 @@ import { resolveNextAction } from "./next-action-resolver.ts";
 import { resolveActionWithRemediationPolicy } from "./remediation-policy.ts";
 import { apply_risk_autonomy } from "./autonomy-resolver.ts";
 import { remediation_cycle_limit_for_tier, resolve_task_risk_tier } from "./risk-policy.ts";
+import {
+  apply_non_progress_action,
+  detect_non_progress,
+  empty_collaboration_summary
+} from "./collaboration-loop.ts";
+import { normalize_findings } from "./findings.ts";
 
 export interface OrchestratorDecision {
   taskPlan: ReturnType<typeof createTaskPlan>;
@@ -15,6 +28,10 @@ export interface OrchestratorDecision {
   rawNextAction: ReturnType<typeof resolveNextAction>;
   risk_tier: ReturnType<typeof resolve_task_risk_tier>;
   autonomy_reason?: string;
+  findings: ReturnType<typeof normalize_findings>;
+  non_progress: boolean;
+  identical_blocking_streak: number;
+  blocking_fingerprint: string;
 }
 
 export function orchestrateRun(
@@ -22,7 +39,8 @@ export function orchestrateRun(
   run: Run,
   evidenceBundle: EvidenceBundle,
   reviewDecision: ReviewDecision,
-  policy: PolicyConfig
+  policy: PolicyConfig,
+  collaboration?: CollaborationSummary
 ): OrchestratorDecision {
   const taskPlan = createTaskPlan(task);
   const reviewGate = evaluateReviewGate(evidenceBundle, reviewDecision, policy);
@@ -51,14 +69,27 @@ export function orchestrateRun(
     policy_for_remediation
   );
   const autonomy = apply_risk_autonomy(remediated_action, task, reviewDecision, policy);
+  const progress = detect_non_progress(
+    collaboration ?? empty_collaboration_summary(),
+    reviewDecision,
+    policy
+  );
+  const nextAction = apply_non_progress_action(autonomy.next_action, progress.non_progress);
+  const findings = normalize_findings(reviewDecision);
 
   return {
     taskPlan,
     reviewGate,
     githubCheckGate,
-    nextAction: autonomy.next_action,
+    nextAction,
     rawNextAction,
     risk_tier: autonomy.risk_tier,
-    autonomy_reason: autonomy.reason
+    autonomy_reason: progress.non_progress
+      ? `Non-progress detected: identical blocking fingerprint repeated ${progress.identical_blocking_streak} times.`
+      : autonomy.reason,
+    findings,
+    non_progress: progress.non_progress,
+    identical_blocking_streak: progress.identical_blocking_streak,
+    blocking_fingerprint: progress.fingerprint
   };
 }

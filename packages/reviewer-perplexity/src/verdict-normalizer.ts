@@ -43,6 +43,7 @@ export function normalizeDecision(partial: Partial<ReviewDecision> & { summary?:
     blockingIssues: partial.blockingIssues ?? [],
     nonBlockingIssues: partial.nonBlockingIssues ?? [],
     recommendedActions: partial.recommendedActions ?? [],
+    findings: partial.findings ?? [],
     needsRemediation: partial.needsRemediation ?? verdict === "request_changes",
     shouldEscalate: partial.shouldEscalate ?? verdict === "escalate",
     evidenceReferences: partial.evidenceReferences ?? []

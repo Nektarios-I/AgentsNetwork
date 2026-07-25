@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CollaborationPolicySchema } from "./collaboration.schema.ts";
 import { RiskPolicySchema } from "./risk.schema.ts";
 
 export const PolicySeverityThresholdSchema = z.enum(["none", "low", "medium", "high", "critical"]);
@@ -36,6 +37,7 @@ export const PolicyConfigSchema = z.object({
     })
     .optional(),
   risk: RiskPolicySchema.optional(),
+  collaboration: CollaborationPolicySchema.optional(),
   actions: z.record(z.string(), z.string()).default({})
 });
 

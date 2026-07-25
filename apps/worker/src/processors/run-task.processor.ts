@@ -1,19 +1,31 @@
 import type { Job } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { AgentAdapter, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
-import type { Event, ReviewRequest, Run, Task } from "@acp/contracts";
-import type { ExecutionContext } from "@acp/contracts";
+import type {
+  CollaborationSummary,
+  Event,
+  ExecutionContext,
+  ReviewDecision,
+  ReviewRequest,
+  Run,
+  Task
+} from "@acp/contracts";
 import { resolveIntegrationConfiguration, resolvePolicyConfig } from "@acp/config-loader";
 import { buildAdapterEvidenceBundle } from "@acp/evidence";
 import {
   buildRemediationInstructions,
   build_approval_record,
+  build_compact_review_context,
   build_human_request,
   compute_evidence_hash,
-  orchestrateRun
+  empty_collaboration_summary,
+  evaluate_local_checks,
+  orchestrateRun,
+  resolve_collaboration_policy,
+  transitionRunState,
+  update_collaboration_summary,
+  type NextAction
 } from "@acp/orchestrator";
-import type { NextAction } from "@acp/orchestrator";
-import { transitionRunState } from "@acp/orchestrator";
 import {
   ApprovalStore,
   HumanRequestStore,
@@ -381,26 +393,104 @@ export async function processRunTask(
   };
 
   const policy = resolvePolicyConfig(task.policyProfile);
-  const reviewer = createReviewerFromIntegration(integration.perplexity);
+  const collaboration_policy = resolve_collaboration_policy(policy);
+  const prior_projection = await runProjectionStore.findByRunId(runId);
+  const prior_collaboration: CollaborationSummary =
+    prior_projection?.collaboration_summary ?? empty_collaboration_summary();
+  const evidence_hash = compute_evidence_hash(evidenceBundle);
+  const cycle = run.currentAttempt;
+  const cycle_reason =
+    run.currentAttempt > 0
+      ? ("remediation" as const)
+      : prior_projection?.run.metadata?.human_response
+        ? ("human_resume" as const)
+        : ("initial" as const);
 
-  const reviewRequest: ReviewRequest = {
-    id: `review-${runId}-a${run.currentAttempt}`,
-    taskId,
-    runId,
-    policyProfile: task.policyProfile,
-    reviewerProfile: task.reviewerProfile,
-    evidenceBundleId: evidenceBundle.id,
-    summary: `Review evidence for task ${task.objective} (attempt ${run.currentAttempt})`,
-    createdAt: now
-  };
+  const local_check = evaluate_local_checks(evidenceBundle);
+  let reviewDecision: ReviewDecision;
+  let skipped_reviewer = false;
 
-  const reviewDecision = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
-    attempt: run.currentAttempt,
+  if (collaboration_policy.skip_reviewer_on_local_failures && !local_check.passed) {
+    skipped_reviewer = true;
+    reviewDecision = {
+      verdict: "request_changes",
+      severity: "medium",
+      confidence: "high",
+      summary: "Local deterministic checks failed before reviewer invocation.",
+      reasons: local_check.failures,
+      blockingIssues: local_check.failures,
+      nonBlockingIssues: [],
+      recommendedActions: local_check.failures.map((failure) => `Fix: ${failure}`),
+      findings: local_check.failures.map((failure, index) => ({
+        id: `local-${index + 1}`,
+        classification: "blocker" as const,
+        summary: failure,
+        evidence_refs: evidenceBundle.references,
+        resolved: false
+      })),
+      needsRemediation: true,
+      shouldEscalate: false,
+      evidenceReferences: evidenceBundle.references,
+      createdAt: new Date().toISOString()
+    };
+    log.info("skipping reviewer due to local check failures", {
+      failureCount: local_check.failures.length
+    });
+  } else {
+    const reviewer = createReviewerFromIntegration(integration.perplexity);
+    const compact_context = collaboration_policy.compact_review_context
+      ? build_compact_review_context({
+          task,
+          evidence: evidenceBundle,
+          policy,
+          collaboration: prior_collaboration
+        })
+      : undefined;
+
+    const reviewRequest: ReviewRequest = {
+      id: `review-${runId}-a${run.currentAttempt}`,
+      taskId,
+      runId,
+      policyProfile: task.policyProfile,
+      reviewerProfile: task.reviewerProfile,
+      evidenceBundleId: evidenceBundle.id,
+      summary: `Review evidence for task ${task.objective} (attempt ${run.currentAttempt})`,
+      compact_context,
+      collaboration_cycle: cycle,
+      createdAt: now
+    };
+
+    reviewDecision = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
+      attempt: run.currentAttempt,
+      task
+    });
+  }
+
+  const decision = orchestrateRun(
+    task,
+    run,
+    evidenceBundle,
+    reviewDecision,
+    policy,
+    prior_collaboration
+  );
+
+  const collaboration_summary = update_collaboration_summary({
+    previous: prior_collaboration,
+    cycle,
+    reason: skipped_reviewer
+      ? "local_check_failed"
+      : decision.non_progress
+        ? "non_progress_escalation"
+        : decision.nextAction === "remediate"
+          ? "reviewer_request_changes"
+          : cycle_reason,
+    evidence: evidenceBundle,
+    evidence_hash,
+    decision: reviewDecision,
+    local_check,
     task
   });
-
-  const decision = orchestrateRun(task, run, evidenceBundle, reviewDecision, policy);
-  const evidence_hash = compute_evidence_hash(evidenceBundle);
 
   log.info("orchestrator decision resolved", {
     nextAction: decision.nextAction,
@@ -470,13 +560,18 @@ export async function processRunTask(
     actor:
       decision.nextAction === "await_approval" || decision.nextAction === "await_human"
         ? "human"
-        : "worker",
-    cycle: run.currentAttempt,
+        : skipped_reviewer
+          ? "local_checks"
+          : "reviewer",
+    cycle,
     waiting,
     updatedAt: new Date().toISOString(),
     metadata: {
       ...run.metadata,
       evidence_hash,
+      cycle_reason: collaboration_summary.current_reason,
+      findings: decision.findings,
+      collaboration_summary,
       workerOutcome: {
         nextAction: decision.nextAction,
         rawNextAction: decision.rawNextAction,
@@ -486,29 +581,75 @@ export async function processRunTask(
         evidenceLevel: evidenceBundle.level,
         adapterRunId: adapterSubmissionResult.adapterRunId,
         reviewVerdict: reviewDecision.verdict,
-        reviewerMode: reviewer.mode,
+        reviewerMode: skipped_reviewer ? "local-checks" : "reviewer",
         githubMode: integration.github.mode,
         cursorMode: integration.cursor.mode,
         attempt: run.currentAttempt,
         risk_tier: decision.risk_tier,
         autonomy_reason: decision.autonomy_reason,
-        attention_ref
+        attention_ref,
+        non_progress: decision.non_progress,
+        identical_blocking_streak: decision.identical_blocking_streak,
+        skipped_reviewer
       }
     }
   };
+
+  const event_time = new Date().toISOString();
+  const extra_events: Event[] = [
+    {
+      id: `event-${runId}-cycle-${cycle}`,
+      runId,
+      taskId,
+      type: "collaboration_cycle_started",
+      occurredAt: event_time,
+      source: "worker",
+      payload: {
+        cycle,
+        reason: collaboration_summary.current_reason,
+        evidence_hash
+      }
+    }
+  ];
+
+  if (skipped_reviewer) {
+    extra_events.push({
+      id: `event-${runId}-local-checks-${cycle}`,
+      runId,
+      taskId,
+      type: "local_checks_failed",
+      occurredAt: event_time,
+      source: "worker",
+      payload: { failures: local_check.failures }
+    });
+  }
+
+  if (decision.non_progress) {
+    extra_events.push({
+      id: `event-${runId}-non-progress-${cycle}`,
+      runId,
+      taskId,
+      type: "non_progress_detected",
+      occurredAt: event_time,
+      source: "worker",
+      payload: {
+        fingerprint: decision.blocking_fingerprint,
+        streak: decision.identical_blocking_streak
+      }
+    });
+  }
 
   const syncedEvent: Event = {
     id: `event-${runId}-${decision.nextAction}-a${run.currentAttempt}`,
     runId,
     taskId,
     type: projectEventType(decision.nextAction),
-    occurredAt: new Date().toISOString(),
+    occurredAt: event_time,
     source: "worker",
     payload: {
       adapterRunId: adapterSubmissionResult.adapterRunId,
       evidenceBundleId: evidenceBundle.id,
       reviewVerdict: reviewDecision.verdict,
-      reviewerMode: reviewer.mode,
       nextAction: decision.nextAction,
       rawNextAction: decision.rawNextAction,
       attempt: run.currentAttempt,
@@ -516,7 +657,10 @@ export async function processRunTask(
       workerSummary,
       risk_tier: decision.risk_tier,
       autonomy_reason: decision.autonomy_reason,
-      attention_ref
+      attention_ref,
+      findings: decision.findings,
+      non_progress: decision.non_progress,
+      skipped_reviewer
     }
   };
 
@@ -532,7 +676,8 @@ export async function processRunTask(
     nextAction: decision.nextAction,
     workerSummary,
     last_review_verdict: reviewDecision.verdict,
-    events: [...priorEvents, syncedEvent],
+    collaboration_summary,
+    events: [...priorEvents, ...extra_events, syncedEvent],
     updatedAt: projectedRun.updatedAt
   });
 
