@@ -237,7 +237,11 @@ When a run pauses for human attention:
 
 **Secrets:** never paste API keys/tokens into approval comments, question answers, logs, or UI fields. Use `secret_ref` (env var name) + `completion_attestation` only. Put real values in local `.env`.
 
-Progress handoff for agents/LLMs: [docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md](docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md)
+Progress handoffs for agents/LLMs:
+- [docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md](docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md)
+- [docs/ACP_AUTONOMY_M2_PROGRESS_HANDOFF.md](docs/ACP_AUTONOMY_M2_PROGRESS_HANDOFF.md) (collaboration loop / non-progress)
+
+When a run pauses with reason mentioning **non-progress**, the worker/reviewer loop repeated the same blocking findings. Choose whether to change scope, provide clarification, or cancel — do not blindly approve endless retries.
 
 ---
 

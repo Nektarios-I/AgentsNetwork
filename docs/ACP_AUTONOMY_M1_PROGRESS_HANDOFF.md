@@ -1,8 +1,9 @@
 # ACP Autonomy M1 — Progress Handoff (for external LLM)
 
 **Date:** 2026-07-25  
-**Status:** COMPLETE — Milestone 1 implemented; awaiting human review / M2 approval  
-**Branch:** `cursor/acp-autonomy-m1-approvals-db64`  
+**Status:** COMPLETE — Milestone 1 implemented; M2 continued on `cursor/acp-autonomy-m2-collaboration-db64`  
+**Branch:** `cursor/acp-autonomy-m1-approvals-db64` (superseded for ongoing work by M2 branch)  
+**Next handoff:** `docs/ACP_AUTONOMY_M2_PROGRESS_HANDOFF.md`  
 **Base docs (read first):**
 1. `docs/ACP_AUTONOMY_AND_OPERATOR_GAP_AUDIT.md`
 2. `docs/ACP_AUTONOMY_AND_OPERATOR_IMPLEMENTATION_PLAN.md`
