@@ -35,9 +35,30 @@ validation:
     - "ci"
     - "lint"
 
+risk:
+  default_tier: high
+  floor_tier: medium
+  autonomy:
+    low:
+      auto_complete: false
+      require_human_approval: true
+      max_remediation_cycles: 1
+    medium:
+      auto_complete: false
+      require_human_approval: true
+      max_remediation_cycles: 2
+    high:
+      auto_complete: false
+      require_human_approval: true
+      max_remediation_cycles: 2
+    critical:
+      auto_complete: false
+      require_human_approval: true
+      max_remediation_cycles: 1
+
 actions:
   onApprove: "complete"
   onRequestChanges: "remediate"
-  onInsufficientEvidence: "escalate"
-  onReject: "escalate"
-  onEscalate: "escalate"
+  onInsufficientEvidence: "await_human"
+  onReject: "await_human"
+  onEscalate: "await_human"

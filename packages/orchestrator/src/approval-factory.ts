@@ -1,0 +1,126 @@
+import { createHash } from "node:crypto";
+import type {
+  ApprovalRecord,
+  EvidenceBundle,
+  HumanRequest,
+  ReviewDecision,
+  RiskTier,
+  Task
+} from "@acp/contracts";
+
+export function compute_evidence_hash(evidence_bundle: EvidenceBundle): string {
+  const material = JSON.stringify({
+    id: evidence_bundle.id,
+    level: evidence_bundle.level,
+    references: evidence_bundle.references,
+    completeness: evidence_bundle.completeness
+  });
+  return createHash("sha256").update(material).digest("hex");
+}
+
+export function build_approval_record(input: {
+  task: Task;
+  run_id: string;
+  risk_tier: RiskTier;
+  evidence_bundle: EvidenceBundle;
+  review_decision: ReviewDecision;
+  reason?: string;
+  correlation_id?: string;
+  expires_at?: string;
+}): ApprovalRecord {
+  const now = new Date().toISOString();
+  const evidence_hash = compute_evidence_hash(input.evidence_bundle);
+
+  return {
+    id: `approval-${input.run_id}-${Date.now()}`,
+    task_id: input.task.id,
+    run_id: input.run_id,
+    correlation_id: input.correlation_id,
+    risk_tier: input.risk_tier,
+    action_proposal: {
+      action_type: "complete_run",
+      summary: `Complete run after reviewer verdict "${input.review_decision.verdict}"`,
+      details: {
+        objective: input.task.objective,
+        reason: input.reason
+      }
+    },
+    evidence_bundle_id: input.evidence_bundle.id,
+    evidence_hash,
+    reviewer_verdict: input.review_decision.verdict,
+    reviewer_severity: input.review_decision.severity,
+    reviewer_rationale: input.review_decision.summary,
+    requested_human_action:
+      input.reason ??
+      "Review the evidence and approve, reject, approve with constraints, or request changes.",
+    status: "pending",
+    created_at: now,
+    expires_at: input.expires_at,
+    audit_history: [
+      {
+        at: now,
+        actor: "orchestrator",
+        action: "created",
+        detail: { risk_tier: input.risk_tier }
+      }
+    ]
+  };
+}
+
+export function build_human_request(input: {
+  task: Task;
+  run_id: string;
+  risk_tier: RiskTier;
+  review_decision: ReviewDecision;
+  reason?: string;
+  kind?: "clarification" | "manual_action";
+  correlation_id?: string;
+  deadline?: string;
+}): HumanRequest {
+  const now = new Date().toISOString();
+  const kind = input.kind ?? "clarification";
+  const options =
+    input.review_decision.recommendedActions.length > 0
+      ? input.review_decision.recommendedActions.map((action, index) => ({
+          id: `opt-${index + 1}`,
+          label: action
+        }))
+      : [
+          { id: "continue", label: "Continue with recommended remediation" },
+          { id: "cancel", label: "Cancel the run" }
+        ];
+
+  return {
+    id: `human-${input.run_id}-${Date.now()}`,
+    task_id: input.task.id,
+    run_id: input.run_id,
+    correlation_id: input.correlation_id,
+    kind,
+    risk_tier: input.risk_tier,
+    question:
+      kind === "clarification"
+        ? input.review_decision.summary
+        : undefined,
+    instructions:
+      kind === "manual_action"
+        ? input.review_decision.recommendedActions.join("\n") || input.review_decision.summary
+        : undefined,
+    context_summary: [
+      input.reason,
+      input.review_decision.summary,
+      ...input.review_decision.blockingIssues.map((issue) => `blocking: ${issue}`)
+    ]
+      .filter(Boolean)
+      .join(" | "),
+    options,
+    recommendation: input.review_decision.recommendedActions[0],
+    consequences: "The run remains paused until you answer, defer, reject, or complete the manual action.",
+    required_input_format:
+      kind === "manual_action"
+        ? "Provide completion_attestation and optional secret_ref. Do not send secret values."
+        : "Select an option id and/or provide answer_text.",
+    deadline: input.deadline,
+    status: "open",
+    created_at: now
+  };
+}

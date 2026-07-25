@@ -11,6 +11,7 @@ interface TaskSubmitBody {
   owner?: string;
   repo?: string;
   name?: string;
+  risk_tier?: string;
   reviewSimulation?: string;
 }
 
@@ -52,6 +53,10 @@ export async function registerTaskRoutes(app: FastifyInstance): Promise<void> {
 
     if (body.name?.trim()) {
       args.push("--name", body.name.trim());
+    }
+
+    if (body.risk_tier?.trim()) {
+      args.push("--risk-tier", body.risk_tier.trim());
     }
 
     if (body.reviewSimulation?.trim()) {

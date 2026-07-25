@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RiskTierSchema } from "./risk.schema.ts";
 
 export const TaskSchema = z.object({
   id: z.string(),
@@ -11,6 +12,9 @@ export const TaskSchema = z.object({
   workerAdapterId: z.string().min(1),
   policyProfile: z.string().min(1),
   reviewerProfile: z.string().min(1).optional(),
+  // Optional for backward-compatible Task literals. Intake/policy resolve default to medium.
+  risk_tier: RiskTierSchema.optional(),
+  risk_override_approval_id: z.string().min(1).optional(),
   evidenceRequirements: z.array(z.string().min(1)).default([]),
   instructions: z.string().min(1).optional(),
   constraints: z.array(z.string().min(1)).default([]),

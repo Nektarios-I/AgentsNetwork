@@ -29,9 +29,30 @@ validation:
   requireChangeSummary: true
   requireWorkerSummary: false
 
+risk:
+  default_tier: medium
+  floor_tier: low
+  autonomy:
+    low:
+      auto_complete: true
+      require_human_approval: false
+      max_remediation_cycles: 5
+    medium:
+      auto_complete: true
+      require_human_approval: false
+      max_remediation_cycles: 5
+    high:
+      auto_complete: false
+      require_human_approval: true
+      max_remediation_cycles: 3
+    critical:
+      auto_complete: false
+      require_human_approval: true
+      max_remediation_cycles: 1
+
 actions:
   onApprove: "complete"
   onRequestChanges: "remediate"
   onInsufficientEvidence: "collect_more_evidence"
-  onReject: "escalate"
-  onEscalate: "escalate"
+  onReject: "await_human"
+  onEscalate: "await_human"

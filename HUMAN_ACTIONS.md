@@ -223,5 +223,23 @@ Agents completed local docs, version `0.2.0`, and test gates. Remaining:
 
 ---
 
-**Last updated:** July 2026 (A22 ship gate)  
+---
+
+## 11. Autonomy M1 — Human approvals and questions (operator)
+
+When a run pauses for human attention:
+
+| State | What you do |
+|-------|-------------|
+| `awaiting_approval` | `node scripts/dev-cli.mjs run approvals list <runId>` then `run approvals decide <approvalId> --decision approve\|reject\|approve_with_constraints\|request_changes\|cancel` |
+| `awaiting_human` | `node scripts/dev-cli.mjs run questions list <runId>` then `run questions respond <requestId> --action answer\|defer\|reject\|complete_manual` |
+| UI | Open **Attention** (`/attention.html`) — same actions via CLI bridge |
+
+**Secrets:** never paste API keys/tokens into approval comments, question answers, logs, or UI fields. Use `secret_ref` (env var name) + `completion_attestation` only. Put real values in local `.env`.
+
+Progress handoff for agents/LLMs: [docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md](docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md)
+
+---
+
+**Last updated:** July 2026 (Autonomy M1)  
 **Maintained for:** Agent handoff — update when release or live-integration steps change

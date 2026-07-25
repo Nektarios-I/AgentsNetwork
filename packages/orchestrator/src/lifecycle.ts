@@ -12,6 +12,8 @@ export const RunStates: ReadonlyArray<RunState> = [
   "review_in_progress",
   "review_completed",
   "remediation_requested",
+  "awaiting_approval",
+  "awaiting_human",
   "approved",
   "completed",
   "failed",
@@ -29,8 +31,16 @@ export const AllowedTransitions: ReadonlyMap<RunState, ReadonlyArray<RunState>> 
   ["collecting_evidence", ["review_pending", "failed"]],
   ["review_pending", ["review_in_progress"]],
   ["review_in_progress", ["review_completed", "failed"]],
-  ["review_completed", ["remediation_requested", "approved", "escalated"]],
-  ["remediation_requested", ["running", "waiting_for_external_event", "failed", "escalated"]],
+  [
+    "review_completed",
+    ["remediation_requested", "awaiting_approval", "awaiting_human", "approved", "escalated"]
+  ],
+  [
+    "remediation_requested",
+    ["running", "waiting_for_external_event", "awaiting_human", "failed", "escalated"]
+  ],
+  ["awaiting_approval", ["approved", "running", "remediation_requested", "cancelled", "escalated"]],
+  ["awaiting_human", ["running", "cancelled", "escalated"]],
   ["approved", ["completed"]],
   ["completed", []],
   ["failed", []],

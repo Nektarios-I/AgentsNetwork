@@ -17,7 +17,7 @@
     "dev:control-plane": "node scripts/run-app.mjs control-plane",
     "dev:worker": "node scripts/run-app.mjs worker",
     "dev:ui": "node --experimental-strip-types --experimental-specifier-resolution=node apps/acp-ui/src/main.ts",
-    "test": "vitest run --exclude tests/e2e/**",
+    "test": "vitest run --exclude 'tests/e2e/**'",
     "test:e2e": "vitest run tests/e2e",
     "typecheck": "turbo run typecheck",
     "lint": "echo 'no lint configured yet'",

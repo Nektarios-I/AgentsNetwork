@@ -5,10 +5,22 @@ import type { Event, ReviewRequest, Run, Task } from "@acp/contracts";
 import type { ExecutionContext } from "@acp/contracts";
 import { resolveIntegrationConfiguration, resolvePolicyConfig } from "@acp/config-loader";
 import { buildAdapterEvidenceBundle } from "@acp/evidence";
-import { buildRemediationInstructions, orchestrateRun } from "@acp/orchestrator";
+import {
+  buildRemediationInstructions,
+  build_approval_record,
+  build_human_request,
+  compute_evidence_hash,
+  orchestrateRun
+} from "@acp/orchestrator";
 import type { NextAction } from "@acp/orchestrator";
 import { transitionRunState } from "@acp/orchestrator";
-import type { RunProjection, RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
+import {
+  ApprovalStore,
+  HumanRequestStore,
+  type RunProjection,
+  type RunProjectionStore,
+  type AdapterRunRecordStore
+} from "@acp/persistence";
 import { createRemediationQueue, createAdapterPollQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observability";
@@ -26,6 +38,10 @@ function projectRunState(nextAction: NextAction): Run["state"] {
       return "running";
     case "cancel":
       return "cancelled";
+    case "await_approval":
+      return "awaiting_approval";
+    case "await_human":
+      return "awaiting_human";
     case "escalate":
     default:
       return "escalated";
@@ -42,6 +58,10 @@ function projectEventType(nextAction: NextAction): Event["type"] {
       return "run_started";
     case "cancel":
       return "run_cancelled";
+    case "await_approval":
+      return "approval_requested";
+    case "await_human":
+      return "human_input_requested";
     case "escalate":
     default:
       return "run_escalated";
@@ -155,6 +175,20 @@ export async function processRunTask(
 
   const integration = resolveIntegrationConfiguration();
   const existing = await runProjectionStore.findByRunId(runId);
+  const approvalStore = new ApprovalStore(redis);
+  const humanRequestStore = new HumanRequestStore(redis);
+
+  if (
+    existing?.run.state === "awaiting_approval" ||
+    existing?.run.state === "awaiting_human"
+  ) {
+    log.info("run is waiting for human attention; skipping worker execution", {
+      state: existing.run.state,
+      waiting: existing.run.waiting
+    });
+    return { runId, status: "waiting_for_human", decision: existing.nextAction };
+  }
+
   const integrationModes = {
     github: integration.github.mode,
     perplexity: integration.perplexity.mode,
@@ -166,6 +200,7 @@ export async function processRunTask(
     perplexityMode: integration.perplexity.mode,
     cursorMode: integration.cursor.mode,
     adapterId: task.workerAdapterId,
+    risk_tier: task.risk_tier,
     attempt: existing?.run.currentAttempt ?? 0,
     isRerun: Boolean(
       existing?.adapterRunId &&
@@ -192,6 +227,7 @@ export async function processRunTask(
   if (!existing) {
     await runProjectionStore.save({
       run,
+      task,
       adapterRunId: "",
       evidenceBundleId: "",
       evidenceLevel: "minimal",
@@ -364,22 +400,83 @@ export async function processRunTask(
   });
 
   const decision = orchestrateRun(task, run, evidenceBundle, reviewDecision, policy);
+  const evidence_hash = compute_evidence_hash(evidenceBundle);
 
   log.info("orchestrator decision resolved", {
     nextAction: decision.nextAction,
     rawNextAction: decision.rawNextAction,
+    risk_tier: decision.risk_tier,
+    autonomy_reason: decision.autonomy_reason,
     attempt: run.currentAttempt
   });
 
   const projectedState = projectRunState(decision.nextAction);
   const workerSummary = `Adapter ${adapterManifest.id} attempt ${run.currentAttempt} → ${decision.nextAction}.`;
 
+  let waiting: Run["waiting"];
+  let attention_ref: string | undefined;
+
+  if (decision.nextAction === "await_approval") {
+    const approval = build_approval_record({
+      task,
+      run_id: runId,
+      risk_tier: decision.risk_tier,
+      evidence_bundle: evidenceBundle,
+      review_decision: reviewDecision,
+      reason: decision.autonomy_reason,
+      correlation_id: runId
+    });
+    await approvalStore.save(approval);
+    waiting = {
+      kind: "approval",
+      ref_id: approval.id,
+      reason: decision.autonomy_reason
+    };
+    attention_ref = approval.id;
+  }
+
+  if (decision.nextAction === "await_human") {
+    const human_request = build_human_request({
+      task,
+      run_id: runId,
+      risk_tier: decision.risk_tier,
+      review_decision: reviewDecision,
+      reason: decision.autonomy_reason,
+      correlation_id: runId
+    });
+    await humanRequestStore.save(human_request);
+    waiting = {
+      kind: "human",
+      ref_id: human_request.id,
+      reason: decision.autonomy_reason
+    };
+    attention_ref = human_request.id;
+  }
+
   const projectedRun: Run = {
     ...run,
     state: projectedState,
+    risk_tier: decision.risk_tier,
+    phase:
+      decision.nextAction === "await_approval"
+        ? "awaiting_approval"
+        : decision.nextAction === "await_human"
+          ? "awaiting_human"
+          : decision.nextAction === "remediate"
+            ? "remediation"
+            : decision.nextAction === "complete"
+              ? "completed"
+              : "orchestration",
+    actor:
+      decision.nextAction === "await_approval" || decision.nextAction === "await_human"
+        ? "human"
+        : "worker",
+    cycle: run.currentAttempt,
+    waiting,
     updatedAt: new Date().toISOString(),
     metadata: {
       ...run.metadata,
+      evidence_hash,
       workerOutcome: {
         nextAction: decision.nextAction,
         rawNextAction: decision.rawNextAction,
@@ -392,7 +489,10 @@ export async function processRunTask(
         reviewerMode: reviewer.mode,
         githubMode: integration.github.mode,
         cursorMode: integration.cursor.mode,
-        attempt: run.currentAttempt
+        attempt: run.currentAttempt,
+        risk_tier: decision.risk_tier,
+        autonomy_reason: decision.autonomy_reason,
+        attention_ref
       }
     }
   };
@@ -413,7 +513,10 @@ export async function processRunTask(
       rawNextAction: decision.rawNextAction,
       attempt: run.currentAttempt,
       projectedState,
-      workerSummary
+      workerSummary,
+      risk_tier: decision.risk_tier,
+      autonomy_reason: decision.autonomy_reason,
+      attention_ref
     }
   };
 
@@ -422,11 +525,13 @@ export async function processRunTask(
 
   await runProjectionStore.save({
     run: projectedRun,
+    task,
     adapterRunId: adapterSubmissionResult.adapterRunId,
     evidenceBundleId: evidenceBundle.id,
     evidenceLevel: evidenceBundle.level,
     nextAction: decision.nextAction,
     workerSummary,
+    last_review_verdict: reviewDecision.verdict,
     events: [...priorEvents, syncedEvent],
     updatedAt: projectedRun.updatedAt
   });
@@ -458,7 +563,10 @@ export async function processRunTask(
 
   return {
     runId,
-    status: "orchestration_complete",
+    status:
+      decision.nextAction === "await_approval" || decision.nextAction === "await_human"
+        ? "waiting_for_human"
+        : "orchestration_complete",
     decision: decision.nextAction
   };
   } catch (error) {

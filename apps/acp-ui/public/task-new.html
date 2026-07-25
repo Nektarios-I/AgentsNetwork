@@ -23,6 +23,16 @@
       <label for="policy">Policy</label>
       <select id="policy" name="policy"></select>
 
+      <label for="risk_tier">Risk tier</label>
+      <select id="risk_tier" name="risk_tier">
+        <option value="">policy default (medium)</option>
+        <option value="low">low — research/docs, auto-complete allowed</option>
+        <option value="medium" selected>medium — bounded changes</option>
+        <option value="high">high — requires human approval</option>
+        <option value="critical">critical — requires human approval</option>
+      </select>
+      <p class="message message-info">High/critical cannot silently auto-complete. Policy floors cannot be weakened without an override approval id.</p>
+
       <label for="owner">Owner</label>
       <input type="text" id="owner" name="owner" value="local">
 
@@ -95,6 +105,7 @@
         objective: document.getElementById("objective").value,
         adapter: document.getElementById("adapter").value,
         policy: document.getElementById("policy").value,
+        risk_tier: document.getElementById("risk_tier").value,
         owner: document.getElementById("owner").value,
         repo: document.getElementById("repo").value,
         name: document.getElementById("name").value,

@@ -18,10 +18,12 @@
 
     <div id="state-card" class="status-card">Loading…</div>
     <div id="integration-card" class="status-card" hidden></div>
+    <div id="waiting-card" class="status-card" hidden></div>
 
     <div class="actions">
       <button id="btn-events" type="button">Load events</button>
       <a class="btn" id="logs-link" href="/logs.html">View logs</a>
+      <a class="btn" href="/attention.html">Attention Required</a>
       <button id="btn-refresh" type="button">Refresh now</button>
     </div>
 
@@ -66,6 +68,7 @@
     const runIdEl = document.getElementById("run-id");
     const stateCard = document.getElementById("state-card");
     const integrationCard = document.getElementById("integration-card");
+    const waitingCard = document.getElementById("waiting-card");
     const runJsonEl = document.getElementById("run-json");
     const eventsJsonEl = document.getElementById("events-json");
     const eventsTimelineEl = document.getElementById("events-timeline");
@@ -125,7 +128,23 @@
         outputEl.hidden = true;
         const terminal = body.terminal;
         const stateClass = terminal ? "status-up" : "";
-        stateCard.innerHTML = `<p>State: <strong class="${stateClass}">${body.state}</strong>${terminal ? " (terminal)" : " (polling every 2s)"}</p>`;
+        const run = body.run || {};
+        stateCard.innerHTML = `
+          <p>State: <strong class="${stateClass}">${body.state}</strong>${terminal ? " (terminal)" : " (polling every 2s)"}</p>
+          <p>risk_tier=${run.risk_tier || "—"} · phase=${run.phase || "—"} · actor=${run.actor || "—"} · cycle=${run.cycle ?? run.currentAttempt ?? "—"}</p>
+          <p>next_action=${run.next_action || "—"} · last_review_verdict=${run.last_review_verdict || "—"}</p>
+        `;
+
+        if (run.waiting) {
+          waitingCard.hidden = false;
+          waitingCard.innerHTML = `
+            <p><strong>Waiting for human:</strong> ${run.waiting.kind} · ref=${run.waiting.ref_id}</p>
+            <p>${run.waiting.reason || ""}</p>
+            <p><a href="/attention.html">Open Attention Required</a></p>
+          `;
+        } else {
+          waitingCard.hidden = true;
+        }
 
         if (body.integrationModes) {
           integrationCard.hidden = false;

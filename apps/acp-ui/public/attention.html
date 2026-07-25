@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Attention Required — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Attention">
+  <nav class="nav"></nav>
+
+  <main>
+    <h1>Attention Required</h1>
+    <p>Open approvals and human clarification / manual-action requests from the control-plane (via CLI).</p>
+
+    <div class="actions">
+      <button id="btn-refresh" type="button" class="primary">Refresh</button>
+    </div>
+
+    <div id="message" class="message" hidden></div>
+
+    <h2>Approvals</h2>
+    <div id="approvals">Loading…</div>
+
+    <h2>Human requests</h2>
+    <div id="human-requests">Loading…</div>
+
+    <details id="command-output" class="command-output" hidden>
+      <summary>Command output</summary>
+      <pre></pre>
+    </details>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { apiFetch, showMessage, showCommandOutput, formatJson } = window.acpUi;
+    const messageEl = document.getElementById("message");
+    const approvalsEl = document.getElementById("approvals");
+    const humanEl = document.getElementById("human-requests");
+    const outputEl = document.getElementById("command-output");
+
+    function renderApprovals(items) {
+      if (!items || items.length === 0) {
+        approvalsEl.textContent = "No open approvals.";
+        return;
+      }
+      approvalsEl.innerHTML = items.map((item) => `
+        <article class="status-card">
+          <p><strong>${item.id}</strong> · risk=${item.risk_tier} · run=<a href="/run-detail.html?runId=${encodeURIComponent(item.run_id)}">${item.run_id}</a></p>
+          <p>${item.requested_human_action || item.action_proposal?.summary || ""}</p>
+          <label>Decision
+            <select data-approval-decision="${item.id}">
+              <option value="approve">approve</option>
+              <option value="approve_with_constraints">approve_with_constraints</option>
+              <option value="request_changes">request_changes</option>
+              <option value="reject">reject</option>
+              <option value="cancel">cancel</option>
+            </select>
+          </label>
+          <label><input type="checkbox" data-approval-one-iter="${item.id}"> one iteration only</label>
+          <label><input type="checkbox" data-approval-readonly="${item.id}"> read-only mode</label>
+          <label>Comment <input type="text" data-approval-comment="${item.id}"></label>
+          <button type="button" data-approve="${item.id}">Decide</button>
+        </article>
+      `).join("");
+
+      approvalsEl.querySelectorAll("[data-approve]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const id = button.getAttribute("data-approve");
+          const decision = approvalsEl.querySelector(`[data-approval-decision="${id}"]`).value;
+          const comment = approvalsEl.querySelector(`[data-approval-comment="${id}"]`).value;
+          const one_iteration_only = approvalsEl.querySelector(`[data-approval-one-iter="${id}"]`).checked;
+          const read_only_mode = approvalsEl.querySelector(`[data-approval-readonly="${id}"]`).checked;
+          showMessage(messageEl, "Submitting decision…", "info");
+          const { body } = await apiFetch(`/api/approvals/${encodeURIComponent(id)}/decide`, {
+            method: "POST",
+            body: JSON.stringify({ decision, comment, one_iteration_only, read_only_mode })
+          });
+          if (body.ok) {
+            showMessage(messageEl, "Decision recorded", "success");
+            load();
+          } else {
+            showMessage(messageEl, body.error || "Decide failed", "error");
+            showCommandOutput(outputEl, body);
+          }
+        });
+      });
+    }
+
+    function renderHuman(items) {
+      if (!items || items.length === 0) {
+        humanEl.textContent = "No open human requests.";
+        return;
+      }
+      humanEl.innerHTML = items.map((item) => `
+        <article class="status-card">
+          <p><strong>${item.id}</strong> · ${item.kind} · run=<a href="/run-detail.html?runId=${encodeURIComponent(item.run_id)}">${item.run_id}</a></p>
+          <p>${item.question || item.instructions || item.context_summary || ""}</p>
+          <p class="message message-info">Do not paste secrets here. Use secret_ref / attestation only.</p>
+          <label>Action
+            <select data-human-action="${item.id}">
+              <option value="answer">answer</option>
+              <option value="complete_manual">complete_manual</option>
+              <option value="defer">defer</option>
+              <option value="reject">reject</option>
+            </select>
+          </label>
+          <label>Answer <input type="text" data-human-answer="${item.id}"></label>
+          <label>Secret ref <input type="text" data-human-secret-ref="${item.id}" placeholder="ACP_EXAMPLE_API_KEY"></label>
+          <label>Attestation <input type="text" data-human-attestation="${item.id}"></label>
+          <button type="button" data-respond="${item.id}">Respond</button>
+        </article>
+      `).join("");
+
+      humanEl.querySelectorAll("[data-respond]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const id = button.getAttribute("data-respond");
+          const action = humanEl.querySelector(`[data-human-action="${id}"]`).value;
+          const answer_text = humanEl.querySelector(`[data-human-answer="${id}"]`).value;
+          const secret_ref = humanEl.querySelector(`[data-human-secret-ref="${id}"]`).value;
+          const attestation = humanEl.querySelector(`[data-human-attestation="${id}"]`).value;
+          showMessage(messageEl, "Submitting response…", "info");
+          const { body } = await apiFetch(`/api/human-requests/${encodeURIComponent(id)}/respond`, {
+            method: "POST",
+            body: JSON.stringify({ action, answer_text, secret_ref, attestation })
+          });
+          if (body.ok) {
+            showMessage(messageEl, "Response recorded", "success");
+            load();
+          } else {
+            showMessage(messageEl, body.error || "Respond failed", "error");
+            showCommandOutput(outputEl, body);
+          }
+        });
+      });
+    }
+
+    async function load() {
+      showMessage(messageEl, "Loading attention…", "info");
+      const { body } = await apiFetch("/api/attention");
+      if (!body.ok) {
+        showMessage(messageEl, body.error || "Failed", "error");
+        showCommandOutput(outputEl, body);
+        approvalsEl.textContent = "—";
+        humanEl.textContent = "—";
+        return;
+      }
+      showMessage(messageEl, `Open items: ${body.attention?.count ?? 0}`, "success");
+      renderApprovals(body.attention?.approvals || []);
+      renderHuman(body.attention?.human_requests || []);
+    }
+
+    document.getElementById("btn-refresh").addEventListener("click", load);
+    load();
+  </script>
+</body>
+</html>

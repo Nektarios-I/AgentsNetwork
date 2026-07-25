@@ -5,7 +5,9 @@ export type NextAction =
   | "remediate"
   | "retry"
   | "escalate"
-  | "cancel";
+  | "cancel"
+  | "await_approval"
+  | "await_human";
 
 const POLICY_ACTION_MAP: Record<string, NextAction> = {
   complete: "complete",
@@ -13,10 +15,17 @@ const POLICY_ACTION_MAP: Record<string, NextAction> = {
   retry: "retry",
   escalate: "escalate",
   cancel: "cancel",
-  collect_more_evidence: "retry"
+  await_approval: "await_approval",
+  await_human: "await_human",
+  collect_more_evidence: "retry",
+  human_review: "await_human"
 };
 
-function resolvePolicyAction(actions: Record<string, string> | undefined, key: string, fallback: NextAction): NextAction {
+function resolvePolicyAction(
+  actions: Record<string, string> | undefined,
+  key: string,
+  fallback: NextAction
+): NextAction {
   const configured = actions?.[key];
   if (!configured) {
     return fallback;
@@ -29,7 +38,7 @@ export function resolveNextAction(decision: ReviewDecision, policy?: PolicyConfi
   const actions = policy?.actions;
 
   if (decision.shouldEscalate || decision.verdict === "escalate") {
-    return resolvePolicyAction(actions, "onEscalate", "escalate");
+    return resolvePolicyAction(actions, "onEscalate", "await_human");
   }
 
   if (decision.needsRemediation || decision.verdict === "request_changes") {
@@ -41,7 +50,7 @@ export function resolveNextAction(decision: ReviewDecision, policy?: PolicyConfi
   }
 
   if (decision.verdict === "reject") {
-    return resolvePolicyAction(actions, "onReject", "escalate");
+    return resolvePolicyAction(actions, "onReject", "await_human");
   }
 
   if (decision.verdict === "approve" || decision.verdict === "approve_with_notes") {

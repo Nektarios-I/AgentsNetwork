@@ -1,4 +1,4 @@
-import type { EvidenceLevel, Event, Run } from "@acp/contracts";
+import type { EvidenceLevel, Event, Run, Task } from "@acp/contracts";
 
 type Redis = {
   set(key: string, value: string): Promise<unknown>;
@@ -7,15 +7,24 @@ type Redis = {
   zrevrange(key: string, start: number, stop: number): Promise<string[]>;
 };
 
-export type RunProjectionNextAction = "complete" | "remediate" | "retry" | "escalate" | "cancel";
+export type RunProjectionNextAction =
+  | "complete"
+  | "remediate"
+  | "retry"
+  | "escalate"
+  | "cancel"
+  | "await_approval"
+  | "await_human";
 
 export interface RunProjection {
   run: Run;
+  task?: Task;
   adapterRunId: string;
   evidenceBundleId: string;
   evidenceLevel: EvidenceLevel;
   nextAction: RunProjectionNextAction;
   workerSummary: string;
+  last_review_verdict?: string;
   events: Event[];
   updatedAt: string;
 }
@@ -25,6 +34,11 @@ export interface RunSummary {
   taskId: string;
   adapterId: string;
   state: Run["state"];
+  risk_tier?: Run["risk_tier"];
+  phase?: string;
+  actor?: string;
+  cycle?: number;
+  waiting?: Run["waiting"];
   updatedAt: string;
 }
 
@@ -67,6 +81,11 @@ export class RunProjectionStore {
         taskId: projection.run.taskId,
         adapterId: projection.run.adapterId,
         state: projection.run.state,
+        risk_tier: projection.run.risk_tier ?? projection.task?.risk_tier,
+        phase: projection.run.phase,
+        actor: projection.run.actor,
+        cycle: projection.run.cycle ?? projection.run.currentAttempt,
+        waiting: projection.run.waiting,
         updatedAt: projection.updatedAt
       });
     }

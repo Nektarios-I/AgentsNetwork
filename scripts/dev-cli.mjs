@@ -12,6 +12,15 @@ function printUsage() {
   node scripts/dev-cli.mjs run follow <runId> [options]
   node scripts/dev-cli.mjs run logs <runId> [options]
   node scripts/dev-cli.mjs run list [options]
+  node scripts/dev-cli.mjs run cancel <runId>
+  node scripts/dev-cli.mjs run resume <runId>
+  node scripts/dev-cli.mjs run approvals list [runId]
+  node scripts/dev-cli.mjs run approvals get <approvalId>
+  node scripts/dev-cli.mjs run approvals decide <approvalId> --decision <value> [options]
+  node scripts/dev-cli.mjs run questions list [runId]
+  node scripts/dev-cli.mjs run questions get <requestId>
+  node scripts/dev-cli.mjs run questions respond <requestId> --action <value> [options]
+  node scripts/dev-cli.mjs attention list
   node scripts/dev-cli.mjs webhook list [options]
   node scripts/dev-cli.mjs webhook replay <deliveryId> [options]
 
@@ -22,13 +31,34 @@ Task submit options:
   --name, -n <taskId>      Task id (default: task-<timestamp>)
   --owner <name>           Repository owner (default: local)
   --repo <name>            Repository name (default: dev-sandbox)
+  --risk-tier <tier>       low|medium|high|critical (default: policy/medium)
   --review-simulation <mode>  Stub review mode: remediate-once
+
+Approval decide options:
+  --decision <value>       approve|reject|approve_with_constraints|request_changes|cancel
+  --comment <text>         Optional human comment
+  --one-iteration-only     Constraint flag
+  --read-only-mode         Constraint flag
+  --confirm-before-external-action  Constraint flag
+  --narrower-scope <text>  Constraint text
+  --environment <name>     Constraint environment
+  --decided-by <name>      Actor label (default: human)
+
+Question respond options:
+  --action <value>         answer|defer|reject|complete_manual
+  --answer-text <text>     Clarification answer
+  --option-id <id>         Selected option id
+  --secret-ref <name>      Env var / secret reference only (never raw secret)
+  --attestation <text>     Manual completion attestation
+  --comment <text>         Optional comment
+  --responded-by <name>    Actor label (default: human)
 
 Shared options:
   --base-url <url>         Control plane base URL
   --timeout <ms>           Follow timeout (default: 60000)
   --limit <n>              List recent runs (default: 20)
-  --source <name>            Filter webhook deliveries: github or cursor
+  --json                   Machine-readable JSON (default for most commands)
+  --source <name>          Filter webhook deliveries: github or cursor
   --logs                   Stream adapter stdout/stderr while following
   --log-stream <name>      Log stream: stdout, stderr, or both (default: stdout)
   --offset <n>             Log tail byte offset (default: 0)
@@ -41,14 +71,17 @@ function parseFlags(argv) {
     adapter: "copilot-pr",
     policy: "default-review-policy",
     objective: "Dev CLI task",
-    owner: "local",
-    repo: "dev-sandbox",
+    owner: process.env.ACP_GITHUB_DEFAULT_OWNER?.trim() || "local",
+    repo: process.env.ACP_GITHUB_DEFAULT_REPO?.trim() || "dev-sandbox",
     timeout: 60_000,
     limit: 20,
     logStream: "stdout",
     offset: 0,
     explicitOffset: false,
-    source: undefined
+    source: undefined,
+    decidedBy: "human",
+    respondedBy: "human",
+    json: true
   };
   const positionals = [];
 
@@ -87,6 +120,86 @@ function parseFlags(argv) {
 
     if (arg === "--repo") {
       flags.repo = argv[++index];
+      continue;
+    }
+
+    if (arg === "--risk-tier") {
+      flags.riskTier = argv[++index];
+      continue;
+    }
+
+    if (arg === "--decision") {
+      flags.decision = argv[++index];
+      continue;
+    }
+
+    if (arg === "--action") {
+      flags.action = argv[++index];
+      continue;
+    }
+
+    if (arg === "--comment") {
+      flags.comment = argv[++index];
+      continue;
+    }
+
+    if (arg === "--answer-text") {
+      flags.answerText = argv[++index];
+      continue;
+    }
+
+    if (arg === "--option-id") {
+      flags.optionId = argv[++index];
+      continue;
+    }
+
+    if (arg === "--secret-ref") {
+      flags.secretRef = argv[++index];
+      continue;
+    }
+
+    if (arg === "--attestation") {
+      flags.attestation = argv[++index];
+      continue;
+    }
+
+    if (arg === "--decided-by") {
+      flags.decidedBy = argv[++index];
+      continue;
+    }
+
+    if (arg === "--responded-by") {
+      flags.respondedBy = argv[++index];
+      continue;
+    }
+
+    if (arg === "--narrower-scope") {
+      flags.narrowerScope = argv[++index];
+      continue;
+    }
+
+    if (arg === "--environment") {
+      flags.environment = argv[++index];
+      continue;
+    }
+
+    if (arg === "--one-iteration-only") {
+      flags.oneIterationOnly = true;
+      continue;
+    }
+
+    if (arg === "--read-only-mode") {
+      flags.readOnlyMode = true;
+      continue;
+    }
+
+    if (arg === "--confirm-before-external-action") {
+      flags.confirmBeforeExternalAction = true;
+      continue;
+    }
+
+    if (arg === "--json") {
+      flags.json = true;
       continue;
     }
 
@@ -202,6 +315,7 @@ async function taskSubmit(flags) {
     },
     workerAdapterId: flags.adapter,
     policyProfile: flags.policy,
+    ...(flags.riskTier ? { risk_tier: flags.riskTier } : {}),
     evidenceRequirements: [],
     constraints: [],
     metadata: {
@@ -363,6 +477,123 @@ async function webhookReplay(deliveryId, flags) {
   console.log(JSON.stringify(result, null, 2));
 }
 
+async function runCancel(runId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const result = await apiRequest(baseUrl, `/runs/${encodeURIComponent(runId)}/cancel`, {
+    method: "POST"
+  });
+  console.log(JSON.stringify(result, null, 2));
+}
+
+async function runResume(runId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const result = await apiRequest(baseUrl, `/runs/${encodeURIComponent(runId)}/resume`, {
+    method: "POST"
+  });
+  console.log(JSON.stringify(result, null, 2));
+}
+
+async function approvalsList(runId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const path = runId
+    ? `/runs/${encodeURIComponent(runId)}/approvals`
+    : `/approvals?open=1&limit=${flags.limit ?? 50}`;
+  console.log(JSON.stringify(await apiRequest(baseUrl, path), null, 2));
+}
+
+async function approvalsGet(approvalId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  console.log(
+    JSON.stringify(await apiRequest(baseUrl, `/approvals/${encodeURIComponent(approvalId)}`), null, 2)
+  );
+}
+
+async function approvalsDecide(approvalId, flags) {
+  if (!flags.decision) {
+    throw new Error("--decision is required");
+  }
+
+  const constraints = {};
+  if (flags.oneIterationOnly) constraints.one_iteration_only = true;
+  if (flags.readOnlyMode) constraints.read_only_mode = true;
+  if (flags.confirmBeforeExternalAction) constraints.confirm_before_external_action = true;
+  if (flags.narrowerScope) constraints.narrower_scope = flags.narrowerScope;
+  if (flags.environment) constraints.environment = flags.environment;
+
+  const body = {
+    decision: flags.decision,
+    comment: flags.comment,
+    decided_by: flags.decidedBy,
+    ...(Object.keys(constraints).length > 0 ? { constraints } : {})
+  };
+
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const result = await apiRequest(baseUrl, `/approvals/${encodeURIComponent(approvalId)}/decide`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  console.log(JSON.stringify(result, null, 2));
+}
+
+async function questionsList(runId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const path = runId
+    ? `/runs/${encodeURIComponent(runId)}/human-requests`
+    : `/human-requests?open=1&limit=${flags.limit ?? 50}`;
+  console.log(JSON.stringify(await apiRequest(baseUrl, path), null, 2));
+}
+
+async function questionsGet(requestId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  console.log(
+    JSON.stringify(
+      await apiRequest(baseUrl, `/human-requests/${encodeURIComponent(requestId)}`),
+      null,
+      2
+    )
+  );
+}
+
+async function questionsRespond(requestId, flags) {
+  if (!flags.action) {
+    throw new Error("--action is required");
+  }
+
+  const body = {
+    action: flags.action,
+    selected_option_id: flags.optionId,
+    answer_text: flags.answerText,
+    secret_ref: flags.secretRef,
+    completion_attestation: flags.attestation,
+    comment: flags.comment,
+    responded_by: flags.respondedBy
+  };
+
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const result = await apiRequest(
+    baseUrl,
+    `/human-requests/${encodeURIComponent(requestId)}/respond`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  console.log(JSON.stringify(result, null, 2));
+}
+
+async function attentionList(flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  console.log(
+    JSON.stringify(
+      await apiRequest(baseUrl, `/attention?limit=${flags.limit ?? 50}`),
+      null,
+      2
+    )
+  );
+}
+
 async function main() {
   const { flags, positionals } = parseFlags(process.argv.slice(2));
 
@@ -376,6 +607,11 @@ async function main() {
   try {
     if (command === "task" && subcommand === "submit") {
       await taskSubmit(flags);
+      return;
+    }
+
+    if (command === "attention" && subcommand === "list") {
+      await attentionList(flags);
       return;
     }
 
@@ -422,6 +658,62 @@ async function main() {
 
       await runLogs(runId, flags);
       return;
+    }
+
+    if (command === "run" && subcommand === "cancel") {
+      const runId = rest[0];
+      if (!runId) {
+        throw new Error("run cancel requires a runId");
+      }
+      await runCancel(runId, flags);
+      return;
+    }
+
+    if (command === "run" && subcommand === "resume") {
+      const runId = rest[0];
+      if (!runId) {
+        throw new Error("run resume requires a runId");
+      }
+      await runResume(runId, flags);
+      return;
+    }
+
+    if (command === "run" && subcommand === "approvals") {
+      const action = rest[0];
+      if (action === "list") {
+        await approvalsList(rest[1], flags);
+        return;
+      }
+      if (action === "get") {
+        if (!rest[1]) throw new Error("run approvals get requires approvalId");
+        await approvalsGet(rest[1], flags);
+        return;
+      }
+      if (action === "decide") {
+        if (!rest[1]) throw new Error("run approvals decide requires approvalId");
+        await approvalsDecide(rest[1], flags);
+        return;
+      }
+      throw new Error("run approvals requires list|get|decide");
+    }
+
+    if (command === "run" && subcommand === "questions") {
+      const action = rest[0];
+      if (action === "list") {
+        await questionsList(rest[1], flags);
+        return;
+      }
+      if (action === "get") {
+        if (!rest[1]) throw new Error("run questions get requires requestId");
+        await questionsGet(rest[1], flags);
+        return;
+      }
+      if (action === "respond") {
+        if (!rest[1]) throw new Error("run questions respond requires requestId");
+        await questionsRespond(rest[1], flags);
+        return;
+      }
+      throw new Error("run questions requires list|get|respond");
     }
 
     if (command === "webhook" && subcommand === "list") {

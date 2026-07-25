@@ -21,9 +21,9 @@ describe("orchestrator review gate and next-action", () => {
     expect(gate.allowed).toBe(true);
   });
 
-  it("resolves escalate when verdict requests escalation", () => {
+  it("resolves await_human when verdict requests escalation", () => {
     const next = resolveNextAction({ verdict: "escalate", shouldEscalate: true } as any);
-    expect(next).toBe("escalate");
+    expect(next).toBe("await_human");
   });
 
   it("resolves remediaton when needsRemediation true", () => {

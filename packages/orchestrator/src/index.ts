@@ -7,3 +7,6 @@ export * from "./github-check-gate.ts";
 export * from "./review-gate.ts";
 export * from "./state-machine.ts";
 export * from "./task-planner.ts";
+export * from "./risk-policy.ts";
+export * from "./autonomy-resolver.ts";
+export * from "./approval-factory.ts";

@@ -14,6 +14,7 @@
     "@acp/config-loader": "workspace:*",
     "@acp/github-integration": "workspace:*",
     "@acp/observability": "workspace:*",
+    "@acp/orchestrator": "workspace:*",
     "@acp/persistence": "workspace:*",
     "@acp/worker-queues": "workspace:*",
     "fastify": "^4.28.0",

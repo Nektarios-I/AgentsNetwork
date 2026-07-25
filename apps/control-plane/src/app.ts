@@ -1,5 +1,7 @@
 import Fastify from "fastify";
+import { registerApprovalsRoutes } from "./routes/approvals.route.ts";
 import { registerHealthRoutes } from "./routes/health.route.ts";
+import { registerHumanRequestsRoutes } from "./routes/human-requests.route.ts";
 import { registerRunLogsRoutes } from "./routes/run-logs.ts";
 import { registerRunsRoutes } from "./routes/runs.route.ts";
 import { registerTasksRoutes } from "./routes/tasks.route.ts";
@@ -14,6 +16,8 @@ export function createApp(dependencies: DependencyContainer) {
   registerHealthRoutes(app, dependencies);
   registerTasksRoutes(app, dependencies);
   registerRunsRoutes(app, dependencies);
+  registerApprovalsRoutes(app, dependencies);
+  registerHumanRequestsRoutes(app, dependencies);
   registerRunLogsRoutes(app, dependencies);
   registerWebhooksRoutes(app, dependencies);
 

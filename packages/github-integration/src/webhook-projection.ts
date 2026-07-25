@@ -10,7 +10,14 @@ export interface WebhookRunProjection {
   adapterRunId: string;
   evidenceBundleId: string;
   evidenceLevel: EvidenceLevel;
-  nextAction: "complete" | "remediate" | "retry" | "escalate" | "cancel";
+  nextAction:
+    | "complete"
+    | "remediate"
+    | "retry"
+    | "escalate"
+    | "cancel"
+    | "await_approval"
+    | "await_human";
   workerSummary: string;
   events: Event[];
   updatedAt: string;

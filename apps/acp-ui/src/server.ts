@@ -5,6 +5,7 @@ import fastifyStatic from "@fastify/static";
 import { registerStackRoutes } from "./routes/stack.ts";
 import { registerConfigRoutes } from "./routes/config.ts";
 import { registerTaskRoutes, registerRunRoutes } from "./routes/tasks-runs.ts";
+import { registerAttentionRoutes } from "./routes/attention.ts";
 import { registerLogRoutes } from "./routes/logs.ts";
 import { registerToolsRoutes } from "./routes/tools.ts";
 import { registerEnvRoutes } from "./routes/env.ts";
@@ -19,6 +20,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await registerConfigRoutes(app);
   await registerTaskRoutes(app);
   await registerRunRoutes(app);
+  await registerAttentionRoutes(app);
   await registerLogRoutes(app);
   await registerToolsRoutes(app);
   await registerEnvRoutes(app);

@@ -56,6 +56,7 @@ function renderNav(active) {
     { href: "/stack.html", label: "Stack" },
     { href: "/task-new.html", label: "New Task" },
     { href: "/runs.html", label: "Runs" },
+    { href: "/attention.html", label: "Attention" },
     { href: "/logs.html", label: "Logs" },
     { href: "/tools.html", label: "Tools" },
     { href: "/policies.html", label: "Policies" },

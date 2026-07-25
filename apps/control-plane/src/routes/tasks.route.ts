@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { TaskSchema, type Event, type Task, type Run } from "@acp/contracts";
+import { resolvePolicyConfig } from "@acp/config-loader";
+import { validate_task_risk_tier } from "@acp/orchestrator";
 import { createRunTaskQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { DependencyContainer } from "../server/dependency-container.ts";
 import { ACP_METRICS } from "@acp/observability";
@@ -12,6 +14,10 @@ function createRun(task: Task): Run {
     adapterId: task.workerAdapterId,
     state: "created",
     currentAttempt: 0,
+    risk_tier: task.risk_tier,
+    phase: "intake",
+    actor: "control-plane",
+    cycle: 0,
     createdAt: now,
     updatedAt: now,
     metadata: { policyProfile: task.policyProfile }
@@ -21,6 +27,18 @@ function createRun(task: Task): Run {
 export function registerTasksRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
   app.post("/tasks", async (request, reply) => {
     const task = TaskSchema.parse(request.body) as Task;
+    const policy = resolvePolicyConfig(task.policyProfile);
+    const risk_check = validate_task_risk_tier(task, policy);
+    if (!risk_check.ok) {
+      reply.code(400);
+      return { message: risk_check.reason };
+    }
+
+    const normalized_task: Task = {
+      ...task,
+      risk_tier: risk_check.risk_tier
+    };
+
     const correlationIdHeader = request.headers["x-correlation-id"];
     const correlationId =
       typeof correlationIdHeader === "string" && correlationIdHeader.length > 0
@@ -33,25 +51,19 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
     });
 
     requestLogger.info("task intake received", {
-      taskId: task.id,
-      adapterId: task.workerAdapterId,
-      policyProfile: task.policyProfile
+      taskId: normalized_task.id,
+      adapterId: normalized_task.workerAdapterId,
+      policyProfile: normalized_task.policyProfile,
+      risk_tier: normalized_task.risk_tier
     });
 
-    dependencies.taskRepository.save(task);
+    dependencies.taskRepository.save(normalized_task);
 
-    // Create a Run in "created" state
-    let run = createRun(task);
-
-    // Transition: created -> validated
+    let run = createRun(normalized_task);
     run.state = "validated";
     run.updatedAt = new Date().toISOString();
-
-    // Transition: validated -> queued
     run.state = "queued";
     run.updatedAt = new Date().toISOString();
-
-    // Save run
     dependencies.runRepository.save(run);
 
     const baseOccurredAt = new Date().toISOString();
@@ -59,16 +71,16 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
       {
         id: `event-${run.id}-task-created`,
         runId: run.id,
-        taskId: task.id,
+        taskId: normalized_task.id,
         type: "task_created",
         occurredAt: baseOccurredAt,
         source: "control-plane",
-        payload: { taskId: task.id }
+        payload: { taskId: normalized_task.id, risk_tier: normalized_task.risk_tier }
       },
       {
         id: `event-${run.id}-task-validated`,
         runId: run.id,
-        taskId: task.id,
+        taskId: normalized_task.id,
         type: "task_validated",
         occurredAt: baseOccurredAt,
         source: "control-plane",
@@ -77,11 +89,11 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
       {
         id: `event-${run.id}-run-queued`,
         runId: run.id,
-        taskId: task.id,
+        taskId: normalized_task.id,
         type: "run_queued",
         occurredAt: baseOccurredAt,
         source: "control-plane",
-        payload: { runId: run.id, adapterId: task.workerAdapterId }
+        payload: { runId: run.id, adapterId: normalized_task.workerAdapterId }
       }
     ];
 
@@ -89,13 +101,17 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
       dependencies.eventRepository.append(event);
     }
 
-    // Enqueue job to worker
     const runTaskQueue = createRunTaskQueue(dependencies.redis);
-    const jobData: RunTaskJobData = { taskId: task.id, runId: run.id, task };
+    const jobData: RunTaskJobData = {
+      taskId: normalized_task.id,
+      runId: run.id,
+      task: normalized_task
+    };
     await runTaskQueue.add("run-task", jobData);
 
     await dependencies.runProjectionStore.save({
       run,
+      task: normalized_task,
       adapterRunId: "",
       evidenceBundleId: "",
       evidenceLevel: "minimal",
@@ -105,19 +121,39 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
       updatedAt: run.updatedAt
     });
 
-    requestLogger.child({ runId: run.id, taskId: task.id }).info("task queued", {
-      adapterId: task.workerAdapterId,
-      runState: run.state
+    requestLogger.child({ runId: run.id, taskId: normalized_task.id }).info("task queued", {
+      adapterId: normalized_task.workerAdapterId,
+      runState: run.state,
+      risk_tier: normalized_task.risk_tier
     });
 
     dependencies.metrics.incrementCounter(ACP_METRICS.tasksSubmitted);
 
     reply.code(201);
-    return { taskId: task.id, runId: run.id };
+    return {
+      taskId: normalized_task.id,
+      runId: run.id,
+      risk_tier: normalized_task.risk_tier
+    };
   });
 
   app.get<{ Params: { taskId: string } }>("/tasks/:taskId", async (request, reply) => {
-    const task = dependencies.taskRepository.findById(request.params.taskId);
+    let task = dependencies.taskRepository.findById(request.params.taskId);
+    if (!task) {
+      const recent = await dependencies.runProjectionStore.listRecent(100);
+      for (const summary of recent) {
+        if (summary.taskId !== request.params.taskId) {
+          continue;
+        }
+        const projection = await dependencies.runProjectionStore.findByRunId(summary.id);
+        if (projection?.task) {
+          task = projection.task;
+          dependencies.taskRepository.save(task);
+          break;
+        }
+      }
+    }
+
     if (!task) {
       reply.code(404);
       return { message: "Task not found." };
