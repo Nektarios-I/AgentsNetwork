@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PolicyConfig } from "@acp/contracts";
-import { CollaborationPolicySchema, PolicyConfigSchema, RiskPolicySchema } from "@acp/contracts";
+import {
+  BudgetPolicySchema,
+  CollaborationPolicySchema,
+  PolicyConfigSchema,
+  RiskPolicySchema
+} from "@acp/contracts";
 import { parsePolicyYaml } from "./parse-policy-yaml.ts";
 
 export function createDefaultPolicyConfig(profileId: string): PolicyConfig {
@@ -18,6 +23,7 @@ export function createDefaultPolicyConfig(profileId: string): PolicyConfig {
     },
     risk: RiskPolicySchema.parse({}),
     collaboration: CollaborationPolicySchema.parse({}),
+    budget: BudgetPolicySchema.parse({}),
     actions: {}
   });
 }
@@ -34,6 +40,7 @@ function mapParsedPolicy(profileId: string, parsed: Record<string, unknown>): Po
   const validation = parsed.validation as Record<string, unknown> | undefined;
   const risk = parsed.risk as Record<string, unknown> | undefined;
   const collaboration = parsed.collaboration as Record<string, unknown> | undefined;
+  const budget = parsed.budget as Record<string, unknown> | undefined;
   const actions = (parsed.actions as Record<string, string> | undefined) ?? {};
 
   const id = typeof policyMeta.id === "string" ? policyMeta.id : profileId;
@@ -77,6 +84,7 @@ function mapParsedPolicy(profileId: string, parsed: Record<string, unknown>): Po
       : undefined,
     risk: RiskPolicySchema.parse(risk ?? {}),
     collaboration: CollaborationPolicySchema.parse(collaboration ?? {}),
+    budget: BudgetPolicySchema.parse(budget ?? {}),
     actions
   });
 }

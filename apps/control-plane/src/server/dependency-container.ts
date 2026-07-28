@@ -8,6 +8,7 @@ import {
   RunProjectionStore,
   RunRepository,
   TaskRepository,
+  UsageStore,
   WebhookDeliveryStore
 } from "@acp/persistence";
 import { createConsoleLogger, getProcessMetrics, type MetricRegistry, type StructuredLogger } from "@acp/observability";
@@ -20,6 +21,7 @@ export interface DependencyContainer {
   runProjectionStore: RunProjectionStore;
   approvalStore: ApprovalStore;
   humanRequestStore: HumanRequestStore;
+  usageStore: UsageStore;
   webhookDeliveryStore: WebhookDeliveryStore;
   redis: Redis;
   logger: StructuredLogger;
@@ -38,6 +40,7 @@ export function createDependencyContainer(redis: Redis): DependencyContainer {
     runProjectionStore: new RunProjectionStore(redis),
     approvalStore: new ApprovalStore(redis),
     humanRequestStore: new HumanRequestStore(redis),
+    usageStore: new UsageStore(redis),
     webhookDeliveryStore: new WebhookDeliveryStore(redis, webhookDelivery),
     redis,
     logger,

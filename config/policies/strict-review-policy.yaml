@@ -42,6 +42,15 @@ collaboration:
   max_log_chars_in_review_prompt: 3000
   max_diff_chars_in_review_prompt: 6000
 
+budget:
+  enabled: true
+  dedupe_identical_task_submits: true
+  warn_ratio: 0.75
+  on_exhaustion: await_human
+  max_reviewer_calls_per_run: 4
+  max_requests_per_run: 10
+  max_context_chars: 100000
+
 risk:
   default_tier: high
   floor_tier: medium

@@ -1,4 +1,11 @@
-import type { EvidenceBundle, PolicyConfig, ReviewDecision, ReviewRequest } from "@acp/contracts";
+import type {
+  EvidenceBundle,
+  PolicyConfig,
+  ProviderUsageSnippet,
+  ReviewDecision,
+  ReviewRequest
+} from "@acp/contracts";
+import { snippet_from_provider_payload } from "@acp/contracts";
 import { buildReviewerPrompt } from "./prompt-builder.ts";
 import { parseReviewerResponse } from "./response-parser.ts";
 
@@ -6,6 +13,11 @@ export interface PerplexityReviewerConfig {
   apiKey: string;
   baseUrl?: string;
   model?: string;
+}
+
+export interface ReviewOutcome {
+  decision: ReviewDecision;
+  usage?: ProviderUsageSnippet;
 }
 
 export class PerplexityReviewer {
@@ -19,7 +31,11 @@ export class PerplexityReviewer {
     return buildReviewerPrompt({ request, evidence, policy });
   }
 
-  async review(request: ReviewRequest, evidence: EvidenceBundle, policy: PolicyConfig): Promise<ReviewDecision> {
+  async review(
+    request: ReviewRequest,
+    evidence: EvidenceBundle,
+    policy: PolicyConfig
+  ): Promise<ReviewOutcome> {
     const prompt = this.buildPrompt(request, evidence, policy);
     const response = await fetch(`${this.config.baseUrl ?? "https://api.perplexity.ai"}/chat/completions`, {
       method: "POST",
@@ -47,6 +63,14 @@ export class PerplexityReviewer {
       (payload as { output?: unknown }).output ??
       payload;
 
-    return parseReviewerResponse(content);
+    const usage = snippet_from_provider_payload(payload);
+    if (usage && !usage.model) {
+      usage.model = this.config.model ?? "sonar";
+    }
+
+    return {
+      decision: parseReviewerResponse(content),
+      usage
+    };
   }
 }

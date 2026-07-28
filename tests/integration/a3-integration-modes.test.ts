@@ -82,7 +82,8 @@ describe("A3 integration modes", () => {
     );
 
     expect(reviewer.mode).toBe("stub");
-    expect(decision.verdict).toBe("approve_with_notes");
+    expect(decision.decision.verdict).toBe("approve_with_notes");
+    expect(decision.usage?.source).toBe("unavailable");
   });
 
   it("extracts run id from github issue body", () => {

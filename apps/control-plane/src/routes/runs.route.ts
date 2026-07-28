@@ -40,6 +40,8 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
           (projection.run.metadata?.findings as unknown[] | undefined) ??
           [],
         collaboration_summary: projection.collaboration_summary,
+        usage_summary: projection.usage_summary,
+        budget_status: projection.budget_status,
         attention: {
           approval_id:
             projection.run.waiting?.kind === "approval" ? projection.run.waiting.ref_id : undefined,
@@ -183,5 +185,44 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
     });
 
     return { runId: projection.run.id, state: "queued", resumed: true };
+  });
+
+  app.get<{ Params: { runId: string } }>("/runs/:runId/usage", async (request, reply) => {
+    const projection = await dependencies.runProjectionStore.findByRunId(request.params.runId);
+    if (!projection) {
+      reply.code(404);
+      return { message: "Run not found." };
+    }
+
+    const records = await dependencies.usageStore.listByRunId(request.params.runId);
+    const aggregate = await dependencies.usageStore.aggregateByRunId(
+      request.params.runId,
+      projection.task?.id ?? projection.run.taskId
+    );
+
+    return {
+      runId: request.params.runId,
+      records,
+      aggregate,
+      budget_status: projection.budget_status ?? {
+        enabled: false,
+        state: "ok",
+        reasons: [],
+        limits: {},
+        usage: {}
+      },
+      honesty: {
+        invents_numbers: false,
+        has_unavailable: aggregate.has_unavailable,
+        has_estimated: aggregate.has_estimated,
+        note: aggregate.has_unavailable
+          ? "Some usage entries are unavailable; token/cost totals may be incomplete."
+          : aggregate.has_estimated
+            ? "Some usage entries are locally estimated and labeled as such."
+            : records.length === 0
+              ? "No usage recorded for this run yet."
+              : "Usage values are provider-reported or explicitly labeled."
+      }
+    };
   });
 }

@@ -2,26 +2,35 @@ import type { Job } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { AgentAdapter, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
 import type {
+  BudgetStatus,
   CollaborationSummary,
   Event,
   ExecutionContext,
   ReviewDecision,
   ReviewRequest,
   Run,
-  Task
+  Task,
+  UsageAggregate
 } from "@acp/contracts";
 import { resolveIntegrationConfiguration, resolvePolicyConfig } from "@acp/config-loader";
 import { buildAdapterEvidenceBundle } from "@acp/evidence";
 import {
+  apply_budget_action,
   buildRemediationInstructions,
   build_approval_record,
   build_compact_review_context,
   build_human_request,
+  build_usage_record,
   compute_evidence_hash,
+  compute_task_submit_fingerprint,
+  count_reviewer_calls,
   empty_collaboration_summary,
+  evaluate_budget,
   evaluate_local_checks,
+  measure_context_chars,
   orchestrateRun,
   resolve_collaboration_policy,
+  resolve_effective_budget_policy,
   transitionRunState,
   update_collaboration_summary,
   type NextAction
@@ -29,6 +38,7 @@ import {
 import {
   ApprovalStore,
   HumanRequestStore,
+  UsageStore,
   type RunProjection,
   type RunProjectionStore,
   type AdapterRunRecordStore
@@ -189,6 +199,7 @@ export async function processRunTask(
   const existing = await runProjectionStore.findByRunId(runId);
   const approvalStore = new ApprovalStore(redis);
   const humanRequestStore = new HumanRequestStore(redis);
+  const usageStore = new UsageStore(redis);
 
   if (
     existing?.run.state === "awaiting_approval" ||
@@ -394,6 +405,12 @@ export async function processRunTask(
 
   const policy = resolvePolicyConfig(task.policyProfile);
   const collaboration_policy = resolve_collaboration_policy(policy);
+  const approval_budget_cap =
+    typeof (existing?.run.metadata?.approval_constraints as { budget_cap?: number } | undefined)
+      ?.budget_cap === "number"
+      ? (existing?.run.metadata?.approval_constraints as { budget_cap: number }).budget_cap
+      : undefined;
+  const budget_policy = resolve_effective_budget_policy(policy, task, approval_budget_cap);
   const prior_projection = await runProjectionStore.findByRunId(runId);
   const prior_collaboration: CollaborationSummary =
     prior_projection?.collaboration_summary ?? empty_collaboration_summary();
@@ -406,11 +423,158 @@ export async function processRunTask(
         ? ("human_resume" as const)
         : ("initial" as const);
 
+  const prior_usage_records = await usageStore.listByRunId(runId);
+  let usage_summary: UsageAggregate = await usageStore.aggregateByRunId(runId, taskId);
+  let budget_status: BudgetStatus = evaluate_budget({
+    policy: budget_policy,
+    aggregate: usage_summary,
+    reviewer_call_count: count_reviewer_calls(prior_usage_records),
+    context_chars: measure_context_chars([
+      ...evidenceBundle.logs,
+      ...evidenceBundle.diffs,
+      ...evidenceBundle.testResults
+    ])
+  });
+
+  if (
+    budget_policy.enabled &&
+    budget_policy.dedupe_identical_task_submits &&
+    run.currentAttempt === 0 &&
+    !existing?.adapterRunId
+  ) {
+    const fingerprint = compute_task_submit_fingerprint(task);
+    const claim = await usageStore.claimSubmitFingerprint(fingerprint, runId);
+    if (!claim.claimed && claim.existing_run_id && claim.existing_run_id !== runId) {
+      log.info("duplicate task submit fingerprint detected", {
+        fingerprint,
+        existing_run_id: claim.existing_run_id
+      });
+      const now_dup = new Date().toISOString();
+      const dup_event: Event = {
+        id: `event-${runId}-duplicate-submit`,
+        runId,
+        taskId,
+        type: "duplicate_submit_detected",
+        occurredAt: now_dup,
+        source: "worker",
+        payload: { fingerprint, existing_run_id: claim.existing_run_id }
+      };
+      const prior = (await runProjectionStore.findByRunId(runId))?.events ?? [];
+      await runProjectionStore.save({
+        run: {
+          ...run,
+          state: "awaiting_human",
+          phase: "awaiting_human",
+          actor: "human",
+          waiting: {
+            kind: "human",
+            ref_id: `duplicate-${fingerprint.slice(0, 12)}`,
+            reason: `Duplicate task submit of run ${claim.existing_run_id}`
+          },
+          updatedAt: now_dup,
+          metadata: {
+            ...run.metadata,
+            duplicate_of_run_id: claim.existing_run_id,
+            submit_fingerprint: fingerprint
+          }
+        },
+        task,
+        adapterRunId: "",
+        evidenceBundleId: evidenceBundle.id,
+        evidenceLevel: evidenceBundle.level,
+        nextAction: "await_human",
+        workerSummary: `Duplicate submit of ${claim.existing_run_id}; waiting for human.`,
+        events: [...prior, dup_event],
+        budget_status,
+        usage_summary,
+        updatedAt: now_dup
+      });
+      const human_request = build_human_request({
+        task,
+        run_id: runId,
+        risk_tier: task.risk_tier ?? "medium",
+        review_decision: {
+          verdict: "escalate",
+          severity: "medium",
+          confidence: "high",
+          summary: `Duplicate task submit detected (matches run ${claim.existing_run_id}).`,
+          reasons: ["Identical objective/repository/adapter/policy fingerprint recently submitted."],
+          blockingIssues: ["Confirm whether to continue this duplicate run."],
+          nonBlockingIssues: [],
+          recommendedActions: ["Cancel this run", "Allow this run to continue"],
+          findings: [],
+          needsRemediation: false,
+          shouldEscalate: true,
+          evidenceReferences: []
+        },
+        reason: `Duplicate submit of run ${claim.existing_run_id}`,
+        correlation_id: runId
+      });
+      await humanRequestStore.save(human_request);
+      const projection = await runProjectionStore.findByRunId(runId);
+      if (projection) {
+        await runProjectionStore.save({
+          ...projection,
+          run: {
+            ...projection.run,
+            waiting: {
+              kind: "human",
+              ref_id: human_request.id,
+              reason: human_request.context_summary
+            }
+          }
+        });
+      }
+      return { runId, status: "waiting_for_human", decision: "await_human" };
+    }
+  }
+
   const local_check = evaluate_local_checks(evidenceBundle);
   let reviewDecision: ReviewDecision;
   let skipped_reviewer = false;
+  let budget_blocked_reviewer = false;
 
-  if (collaboration_policy.skip_reviewer_on_local_failures && !local_check.passed) {
+  const pre_review_budget = evaluate_budget({
+    policy: budget_policy,
+    aggregate: usage_summary,
+    reviewer_call_count: count_reviewer_calls(prior_usage_records),
+    context_chars: measure_context_chars([
+      ...evidenceBundle.logs,
+      ...evidenceBundle.diffs,
+      ...evidenceBundle.testResults
+    ]),
+    pending_reviewer_call: true
+  });
+
+  if (budget_policy.enabled && pre_review_budget.state === "exhausted") {
+    budget_blocked_reviewer = true;
+    skipped_reviewer = true;
+    budget_status = pre_review_budget;
+    reviewDecision = {
+      verdict: "escalate",
+      severity: "high",
+      confidence: "high",
+      summary: pre_review_budget.pause_reason ?? "Budget exhausted before reviewer call.",
+      reasons: pre_review_budget.reasons,
+      blockingIssues: pre_review_budget.reasons,
+      nonBlockingIssues: [],
+      recommendedActions: ["Raise budget", "Cancel run", "Continue with reduced scope"],
+      findings: pre_review_budget.reasons.map((reason, index) => ({
+        id: `budget-${index + 1}`,
+        classification: "question_for_human" as const,
+        summary: reason,
+        evidence_refs: [],
+        resolved: false
+      })),
+      needsRemediation: false,
+      shouldEscalate: true,
+      evidenceReferences: evidenceBundle.references,
+      createdAt: new Date().toISOString()
+    };
+    log.info("skipping reviewer due to budget exhaustion", {
+      active_limit: pre_review_budget.active_limit
+    });
+  } else if (collaboration_policy.skip_reviewer_on_local_failures && !local_check.passed) {
     skipped_reviewer = true;
     reviewDecision = {
       verdict: "request_changes",
@@ -460,13 +624,78 @@ export async function processRunTask(
       createdAt: now
     };
 
-    reviewDecision = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
+    const review_started = Date.now();
+    const review_outcome = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
       attempt: run.currentAttempt,
       task
     });
+    reviewDecision = review_outcome.decision;
+
+    const usage_record = build_usage_record({
+      provider: "perplexity",
+      tool: "reviewer",
+      task_id: taskId,
+      run_id: runId,
+      attempt: run.currentAttempt,
+      cycle,
+      duration_ms: Date.now() - review_started,
+      snippet: review_outcome.usage
+        ? { ...review_outcome.usage, model: review_outcome.usage.model ?? integration.perplexity.model }
+        : {
+            source: "unavailable",
+            estimation_confidence: "none",
+            notes: "Reviewer did not return usage."
+          }
+    });
+    await usageStore.save(usage_record);
+    prior_usage_records.push(usage_record);
+    usage_summary = await usageStore.aggregateByRunId(runId, taskId);
+    budget_status = evaluate_budget({
+      policy: budget_policy,
+      aggregate: usage_summary,
+      reviewer_call_count: count_reviewer_calls(prior_usage_records),
+      context_chars: measure_context_chars([compact_context, ...evidenceBundle.logs])
+    });
   }
 
-  const decision = orchestrateRun(
+  if (
+    adapterSubmissionResult.usage &&
+    typeof adapterSubmissionResult.usage === "object"
+  ) {
+    const adapter_usage = build_usage_record({
+      provider: adapterManifest.id,
+      tool: "adapter",
+      task_id: taskId,
+      run_id: runId,
+      attempt: run.currentAttempt,
+      cycle,
+      snippet: {
+        source: adapterSubmissionResult.usage.source,
+        input_tokens: adapterSubmissionResult.usage.input_tokens,
+        output_tokens: adapterSubmissionResult.usage.output_tokens,
+        total_tokens: adapterSubmissionResult.usage.total_tokens,
+        cost_usd: adapterSubmissionResult.usage.cost_usd,
+        model: adapterSubmissionResult.usage.model,
+        notes: adapterSubmissionResult.usage.notes,
+        estimation_confidence:
+          adapterSubmissionResult.usage.source === "provider_reported"
+            ? "high"
+            : adapterSubmissionResult.usage.source === "locally_estimated"
+              ? "low"
+              : "none"
+      }
+    });
+    await usageStore.save(adapter_usage);
+    prior_usage_records.push(adapter_usage);
+    usage_summary = await usageStore.aggregateByRunId(runId, taskId);
+    budget_status = evaluate_budget({
+      policy: budget_policy,
+      aggregate: usage_summary,
+      reviewer_call_count: count_reviewer_calls(prior_usage_records)
+    });
+  }
+
+  let decision = orchestrateRun(
     task,
     run,
     evidenceBundle,
@@ -474,6 +703,18 @@ export async function processRunTask(
     policy,
     prior_collaboration
   );
+
+  if (budget_blocked_reviewer || budget_status.state === "exhausted") {
+    const gated = apply_budget_action(decision.nextAction, budget_status, budget_policy);
+    decision = {
+      ...decision,
+      nextAction: gated,
+      autonomy_reason:
+        budget_status.pause_reason ??
+        decision.autonomy_reason ??
+        "Budget gate paused the run for human attention."
+    };
+  }
 
   const collaboration_summary = update_collaboration_summary({
     previous: prior_collaboration,
@@ -560,9 +801,11 @@ export async function processRunTask(
     actor:
       decision.nextAction === "await_approval" || decision.nextAction === "await_human"
         ? "human"
-        : skipped_reviewer
-          ? "local_checks"
-          : "reviewer",
+        : budget_blocked_reviewer
+          ? "budget-gate"
+          : skipped_reviewer
+            ? "local_checks"
+            : "reviewer",
     cycle,
     waiting,
     updatedAt: new Date().toISOString(),
@@ -581,7 +824,11 @@ export async function processRunTask(
         evidenceLevel: evidenceBundle.level,
         adapterRunId: adapterSubmissionResult.adapterRunId,
         reviewVerdict: reviewDecision.verdict,
-        reviewerMode: skipped_reviewer ? "local-checks" : "reviewer",
+        reviewerMode: budget_blocked_reviewer
+          ? "budget-gate"
+          : skipped_reviewer
+            ? "local-checks"
+            : "reviewer",
         githubMode: integration.github.mode,
         cursorMode: integration.cursor.mode,
         attempt: run.currentAttempt,
@@ -590,7 +837,9 @@ export async function processRunTask(
         attention_ref,
         non_progress: decision.non_progress,
         identical_blocking_streak: decision.identical_blocking_streak,
-        skipped_reviewer
+        skipped_reviewer,
+        budget_blocked_reviewer,
+        budget_state: budget_status.state
       }
     }
   };
@@ -612,7 +861,7 @@ export async function processRunTask(
     }
   ];
 
-  if (skipped_reviewer) {
+  if (skipped_reviewer && !budget_blocked_reviewer) {
     extra_events.push({
       id: `event-${runId}-local-checks-${cycle}`,
       runId,
@@ -639,6 +888,58 @@ export async function processRunTask(
     });
   }
 
+  if (usage_summary.request_count > 0) {
+    extra_events.push({
+      id: `event-${runId}-usage-${cycle}`,
+      runId,
+      taskId,
+      type: "usage_recorded",
+      occurredAt: event_time,
+      source: "worker",
+      payload: {
+        request_count: usage_summary.request_count,
+        total_tokens: usage_summary.total_tokens,
+        cost_usd: usage_summary.cost_usd,
+        has_unavailable: usage_summary.has_unavailable,
+        has_estimated: usage_summary.has_estimated
+      }
+    });
+  }
+
+  if (budget_status.enabled && budget_status.state === "warning") {
+    extra_events.push({
+      id: `event-${runId}-budget-warning-${cycle}`,
+      runId,
+      taskId,
+      type: "budget_warning",
+      occurredAt: event_time,
+      source: "worker",
+      payload: {
+        reasons: budget_status.reasons,
+        limits: budget_status.limits,
+        usage: budget_status.usage
+      }
+    });
+  }
+
+  if (budget_status.enabled && budget_status.state === "exhausted") {
+    extra_events.push({
+      id: `event-${runId}-budget-exhausted-${cycle}`,
+      runId,
+      taskId,
+      type: "budget_exhausted",
+      occurredAt: event_time,
+      source: "worker",
+      payload: {
+        pause_reason: budget_status.pause_reason,
+        active_limit: budget_status.active_limit,
+        reasons: budget_status.reasons,
+        limits: budget_status.limits,
+        usage: budget_status.usage
+      }
+    });
+  }
+
   const syncedEvent: Event = {
     id: `event-${runId}-${decision.nextAction}-a${run.currentAttempt}`,
     runId,
@@ -660,7 +961,9 @@ export async function processRunTask(
       attention_ref,
       findings: decision.findings,
       non_progress: decision.non_progress,
-      skipped_reviewer
+      skipped_reviewer,
+      budget_blocked_reviewer,
+      budget_state: budget_status.state
     }
   };
 
@@ -677,6 +980,8 @@ export async function processRunTask(
     workerSummary,
     last_review_verdict: reviewDecision.verdict,
     collaboration_summary,
+    usage_summary,
+    budget_status,
     events: [...priorEvents, ...extra_events, syncedEvent],
     updatedAt: projectedRun.updatedAt
   });

@@ -25,6 +25,10 @@ function parseScalar(value: string): string | boolean | number {
     return Number.parseInt(trimmed, 10);
   }
 
+  if (/^-?\d+\.\d+$/.test(trimmed)) {
+    return Number.parseFloat(trimmed);
+  }
+
   return trimmed;
 }
 

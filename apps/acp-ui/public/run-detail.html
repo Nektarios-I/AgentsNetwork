@@ -77,6 +77,39 @@
     let lastRunJson = "";
     let lastEventsJson = "";
 
+    function renderUsageBudget(run) {
+      const usage = run.usage_summary;
+      const budget = run.budget_status;
+      if (!usage && !budget) {
+        return "<p>No usage recorded. ACP never invents token or cost numbers.</p>";
+      }
+      const parts = [];
+      if (budget) {
+        parts.push(
+          `<p>budget: <code>${budget.enabled ? budget.state : "disabled"}</code>${
+            budget.pause_reason ? ` — ${budget.pause_reason}` : ""
+          }</p>`
+        );
+      }
+      if (usage) {
+        const tokens =
+          typeof usage.total_tokens === "number" ? String(usage.total_tokens) : "unavailable";
+        const cost =
+          typeof usage.cost_usd === "number" ? `$${usage.cost_usd}` : "unavailable";
+        const labels = [];
+        if (usage.has_unavailable) labels.push("includes unavailable");
+        if (usage.has_estimated) labels.push("includes estimates");
+        parts.push(
+          `<p>requests=${usage.request_count ?? 0} · tokens=${tokens} · cost=${cost}${
+            labels.length ? ` (${labels.join(", ")})` : ""
+          }</p>`
+        );
+      } else {
+        parts.push("<p>Usage aggregate unavailable.</p>");
+      }
+      return parts.join("");
+    }
+
     async function loadEvents(quiet = false) {
       if (!quiet) showMessage(messageEl, "Loading events…", "info");
       const { body } = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/events`);
@@ -140,6 +173,8 @@
           <p><strong>Findings</strong></p>
           ${findingsHtml}
           <p>${run.collaboration_summary?.compact_summary || ""}</p>
+          <p><strong>Usage / budget</strong></p>
+          ${renderUsageBudget(run)}
         `;
 
         if (run.waiting) {

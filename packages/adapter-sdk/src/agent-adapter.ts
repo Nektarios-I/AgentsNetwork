@@ -5,6 +5,16 @@ export interface AdapterSubmissionResult {
   state: "submitted" | "running" | "queued";
   externalIds?: Record<string, string>;
   metadata?: Record<string, unknown>;
+  /** Optional provider usage; omit when unknown. Never invent token/cost numbers. */
+  usage?: {
+    source: "provider_reported" | "locally_estimated" | "unavailable";
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+    cost_usd?: number;
+    model?: string;
+    notes?: string;
+  };
   isSynchronous: boolean;
 }
 

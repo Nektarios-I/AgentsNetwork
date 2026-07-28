@@ -1,6 +1,8 @@
-import type { EvidenceBundle, PolicyConfig, ReviewDecision, ReviewRequest } from "@acp/contracts";
-import { PerplexityReviewer } from "./perplexity-reviewer.ts";
+import type { EvidenceBundle, PolicyConfig, ProviderUsageSnippet, ReviewDecision, ReviewRequest } from "@acp/contracts";
+import { PerplexityReviewer, type ReviewOutcome } from "./perplexity-reviewer.ts";
 import { normalizeDecision } from "./verdict-normalizer.ts";
+
+export type { ReviewOutcome };
 
 export interface ReviewerFactoryInput {
   mode: "live" | "stub";
@@ -21,7 +23,7 @@ export interface ReviewerHandle {
     evidence: EvidenceBundle,
     policy: PolicyConfig,
     context?: StubReviewContext
-  ): Promise<ReviewDecision>;
+  ): Promise<ReviewOutcome>;
 }
 
 export function createStubReviewDecision(
@@ -85,6 +87,23 @@ export function resolveStubReviewDecision(
   );
 }
 
+function stub_usage(context?: StubReviewContext): ProviderUsageSnippet {
+  const simulated = context?.taskMetadata?.simulated_usage as ProviderUsageSnippet | undefined;
+  if (simulated && typeof simulated === "object") {
+    return {
+      ...simulated,
+      source: simulated.source ?? "locally_estimated",
+      estimation_confidence: simulated.estimation_confidence ?? "low",
+      notes: simulated.notes ?? "Stub reviewer simulated_usage from task metadata."
+    };
+  }
+  return {
+    source: "unavailable",
+    estimation_confidence: "none",
+    notes: "Stub reviewer does not invent token or cost numbers."
+  };
+}
+
 export function createReviewerFromConfig(config: ReviewerFactoryInput): ReviewerHandle {
   if (config.mode === "live" && config.apiKey) {
     const reviewer = new PerplexityReviewer({
@@ -100,16 +119,23 @@ export function createReviewerFromConfig(config: ReviewerFactoryInput): Reviewer
           return await reviewer.review(request, evidence, policy);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          return normalizeDecision({
-            verdict: "escalate",
-            severity: "high",
-            confidence: "low",
-            summary: `Live Perplexity review failed: ${message}`,
-            reasons: [message],
-            needsRemediation: false,
-            shouldEscalate: true,
-            evidenceReferences: [request.evidenceBundleId, ...evidence.references]
-          });
+          return {
+            decision: normalizeDecision({
+              verdict: "escalate",
+              severity: "high",
+              confidence: "low",
+              summary: `Live Perplexity review failed: ${message}`,
+              reasons: [message],
+              needsRemediation: false,
+              shouldEscalate: true,
+              evidenceReferences: [request.evidenceBundleId, ...evidence.references]
+            }),
+            usage: {
+              source: "unavailable",
+              estimation_confidence: "none",
+              notes: `Review failed before usage could be captured: ${message}`
+            }
+          };
         }
       }
     };
@@ -117,7 +143,9 @@ export function createReviewerFromConfig(config: ReviewerFactoryInput): Reviewer
 
   return {
     mode: "stub",
-    review: async (request, evidence, _policy, context) =>
-      resolveStubReviewDecision(request, evidence, context ?? { attempt: 0 })
+    review: async (request, evidence, _policy, context) => ({
+      decision: resolveStubReviewDecision(request, evidence, context ?? { attempt: 0 }),
+      usage: stub_usage(context)
+    })
   };
 }

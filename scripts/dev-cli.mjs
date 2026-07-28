@@ -14,6 +14,7 @@ function printUsage() {
   node scripts/dev-cli.mjs run list [options]
   node scripts/dev-cli.mjs run cancel <runId>
   node scripts/dev-cli.mjs run resume <runId>
+  node scripts/dev-cli.mjs run usage <runId>
   node scripts/dev-cli.mjs run approvals list [runId]
   node scripts/dev-cli.mjs run approvals get <approvalId>
   node scripts/dev-cli.mjs run approvals decide <approvalId> --decision <value> [options]
@@ -493,6 +494,12 @@ async function runResume(runId, flags) {
   console.log(JSON.stringify(result, null, 2));
 }
 
+async function runUsage(runId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const result = await apiRequest(baseUrl, `/runs/${encodeURIComponent(runId)}/usage`);
+  console.log(JSON.stringify(result, null, 2));
+}
+
 async function approvalsList(runId, flags) {
   const baseUrl = resolveControlPlaneBaseUrl(flags);
   const path = runId
@@ -675,6 +682,15 @@ async function main() {
         throw new Error("run resume requires a runId");
       }
       await runResume(runId, flags);
+      return;
+    }
+
+    if (command === "run" && subcommand === "usage") {
+      const runId = rest[0];
+      if (!runId) {
+        throw new Error("run usage requires a runId");
+      }
+      await runUsage(runId, flags);
       return;
     }
 
