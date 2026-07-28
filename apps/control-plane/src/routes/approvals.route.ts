@@ -6,6 +6,7 @@ import {
 } from "@acp/contracts";
 import { createRemediationQueue } from "@acp/worker-queues";
 import type { DependencyContainer } from "../server/dependency-container.ts";
+import { expire_approval_if_needed } from "./wait-expiry.ts";
 
 function append_audit(record: ApprovalRecord, actor: string, action: string, detail: Record<string, unknown> = {}) {
   record.audit_history = [
@@ -24,17 +25,36 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
     const query = request.query as { limit?: string; open?: string };
     const limit = Number.parseInt(query.limit ?? "50", 10);
     if (query.open === "1" || query.open === "true") {
-      return dependencies.approvalStore.listOpen(limit);
+      const records = await dependencies.approvalStore.listOpen(limit);
+      const normalized = await Promise.all(
+        records.map((record) =>
+          expire_approval_if_needed(dependencies.approvalStore, dependencies.runProjectionStore, record)
+        )
+      );
+      return normalized.filter((record) => record.status === "pending");
     }
-    return dependencies.approvalStore.listRecent(limit);
+    const records = await dependencies.approvalStore.listRecent(limit);
+    return Promise.all(
+      records.map((record) =>
+        expire_approval_if_needed(dependencies.approvalStore, dependencies.runProjectionStore, record)
+      )
+    );
   });
 
   app.get<{ Params: { runId: string } }>("/runs/:runId/approvals", async (request) => {
-    return dependencies.approvalStore.listByRunId(request.params.runId);
+    const records = await dependencies.approvalStore.listByRunId(request.params.runId);
+    return Promise.all(
+      records.map((record) =>
+        expire_approval_if_needed(dependencies.approvalStore, dependencies.runProjectionStore, record)
+      )
+    );
   });
 
   app.get<{ Params: { approvalId: string } }>("/approvals/:approvalId", async (request, reply) => {
-    const record = await dependencies.approvalStore.findById(request.params.approvalId);
+    const loaded = await dependencies.approvalStore.findById(request.params.approvalId);
+    const record = loaded
+      ? await expire_approval_if_needed(dependencies.approvalStore, dependencies.runProjectionStore, loaded)
+      : undefined;
     if (!record) {
       reply.code(404);
       return { message: "Approval not found." };
@@ -49,7 +69,10 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
       return { message: "constraints are required for approve_with_constraints." };
     }
 
-    const record = await dependencies.approvalStore.findById(request.params.approvalId);
+    const loaded = await dependencies.approvalStore.findById(request.params.approvalId);
+    const record = loaded
+      ? await expire_approval_if_needed(dependencies.approvalStore, dependencies.runProjectionStore, loaded)
+      : undefined;
     if (!record) {
       reply.code(404);
       return { message: "Approval not found." };
@@ -58,14 +81,6 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
     if (record.status !== "pending") {
       reply.code(409);
       return { message: `Approval is not pending (status=${record.status}).` };
-    }
-
-    if (record.expires_at && Date.parse(record.expires_at) < Date.now()) {
-      record.status = "expired";
-      append_audit(record, "system", "expired");
-      await dependencies.approvalStore.save(record);
-      reply.code(409);
-      return { message: "Approval has expired." };
     }
 
     const projection = await dependencies.runProjectionStore.findByRunId(record.run_id);

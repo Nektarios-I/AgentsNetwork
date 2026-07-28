@@ -6,37 +6,94 @@ import {
 } from "@acp/contracts";
 import { createRunTaskQueue } from "@acp/worker-queues";
 import type { DependencyContainer } from "../server/dependency-container.ts";
+import { expire_approval_if_needed, expire_human_request_if_needed } from "./wait-expiry.ts";
 
 export function registerHumanRequestsRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
   app.get("/human-requests", async (request) => {
     const query = request.query as { limit?: string; open?: string };
     const limit = Number.parseInt(query.limit ?? "50", 10);
     if (query.open === "1" || query.open === "true") {
-      return dependencies.humanRequestStore.listOpen(limit);
+      const records = await dependencies.humanRequestStore.listOpen(limit);
+      const normalized = await Promise.all(
+        records.map((record) =>
+          expire_human_request_if_needed(
+            dependencies.humanRequestStore,
+            dependencies.runProjectionStore,
+            record
+          )
+        )
+      );
+      return normalized.filter((record) => record.status === "open" || record.status === "deferred");
     }
-    return dependencies.humanRequestStore.listRecent(limit);
+    const records = await dependencies.humanRequestStore.listRecent(limit);
+    return Promise.all(
+      records.map((record) =>
+        expire_human_request_if_needed(
+          dependencies.humanRequestStore,
+          dependencies.runProjectionStore,
+          record
+        )
+      )
+    );
   });
 
   app.get("/attention", async (request) => {
     const query = request.query as { limit?: string };
     const limit = Number.parseInt(query.limit ?? "50", 10);
-    const [approvals, human_requests] = await Promise.all([
+    const [raw_approvals, raw_human_requests] = await Promise.all([
       dependencies.approvalStore.listOpen(limit),
       dependencies.humanRequestStore.listOpen(limit)
     ]);
+    const [approvals, human_requests] = await Promise.all([
+      Promise.all(
+        raw_approvals.map((record) =>
+          expire_approval_if_needed(dependencies.approvalStore, dependencies.runProjectionStore, record)
+        )
+      ),
+      Promise.all(
+        raw_human_requests.map((record) =>
+          expire_human_request_if_needed(
+            dependencies.humanRequestStore,
+            dependencies.runProjectionStore,
+            record
+          )
+        )
+      )
+    ]);
     return {
-      approvals,
-      human_requests,
-      count: approvals.length + human_requests.length
+      approvals: approvals.filter((record) => record.status === "pending"),
+      human_requests: human_requests.filter(
+        (record) => record.status === "open" || record.status === "deferred"
+      ),
+      count:
+        approvals.filter((record) => record.status === "pending").length +
+        human_requests.filter((record) => record.status === "open" || record.status === "deferred")
+          .length
     };
   });
 
   app.get<{ Params: { runId: string } }>("/runs/:runId/human-requests", async (request) => {
-    return dependencies.humanRequestStore.listByRunId(request.params.runId);
+    const records = await dependencies.humanRequestStore.listByRunId(request.params.runId);
+    return Promise.all(
+      records.map((record) =>
+        expire_human_request_if_needed(
+          dependencies.humanRequestStore,
+          dependencies.runProjectionStore,
+          record
+        )
+      )
+    );
   });
 
   app.get<{ Params: { requestId: string } }>("/human-requests/:requestId", async (request, reply) => {
-    const record = await dependencies.humanRequestStore.findById(request.params.requestId);
+    const loaded = await dependencies.humanRequestStore.findById(request.params.requestId);
+    const record = loaded
+      ? await expire_human_request_if_needed(
+          dependencies.humanRequestStore,
+          dependencies.runProjectionStore,
+          loaded
+        )
+      : undefined;
     if (!record) {
       reply.code(404);
       return { message: "Human request not found." };
@@ -55,7 +112,14 @@ export function registerHumanRequestsRoutes(app: FastifyInstance, dependencies: 
       };
     }
 
-    const record = await dependencies.humanRequestStore.findById(request.params.requestId);
+    const loaded = await dependencies.humanRequestStore.findById(request.params.requestId);
+    const record = loaded
+      ? await expire_human_request_if_needed(
+          dependencies.humanRequestStore,
+          dependencies.runProjectionStore,
+          loaded
+        )
+      : undefined;
     if (!record) {
       reply.code(404);
       return { message: "Human request not found." };
