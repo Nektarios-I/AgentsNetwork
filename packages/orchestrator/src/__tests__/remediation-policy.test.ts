@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveActionWithRemediationPolicy } from "../remediation-policy";
+import { canScheduleRemediation, resolveActionWithRemediationPolicy } from "../remediation-policy";
 import { buildRemediationInstructions } from "../remediation-instructions";
 
 describe("remediation policy", () => {
@@ -21,6 +21,23 @@ describe("remediation policy", () => {
     );
 
     expect(action).toBe("remediate");
+  });
+
+  it("blocks long-loop remediation exactly at the max cycle boundary", () => {
+    expect(
+      canScheduleRemediation(
+        { currentAttempt: 4 } as never,
+        { remediation: { enabled: true, maxCycles: 4 } } as never
+      )
+    ).toBe(false);
+
+    expect(
+      resolveActionWithRemediationPolicy(
+        "remediate",
+        { currentAttempt: 4 } as never,
+        { remediation: { enabled: true, maxCycles: 4 } } as never
+      )
+    ).toBe("escalate");
   });
 
   it("builds structured remediation instructions", () => {

@@ -83,4 +83,69 @@ describe("RunProjectionStore", () => {
     const listed = await store.listRecent(10);
     expect(listed.map((entry) => entry.id)).toEqual(["run-newer", "run-older"]);
   });
+
+  it("persists task snapshots for restart durability", async () => {
+    const redis = new FakeRedis() as any;
+    const store = new RunProjectionStore(redis);
+
+    const projection = {
+      run: {
+        id: "run-task-snapshot",
+        taskId: "task-42",
+        adapterId: "copilot-pr",
+        state: "awaiting_human"
+      } as any,
+      task: {
+        id: "task-42",
+        objective: "keep snapshot",
+        targetRepository: { owner: "o", name: "r" },
+        workerAdapterId: "copilot-pr",
+        policyProfile: "default-review-policy",
+        evidenceRequirements: [],
+        constraints: [],
+        metadata: {}
+      },
+      adapterRunId: "a-42",
+      evidenceBundleId: "e-42",
+      evidenceLevel: "partial",
+      nextAction: "await_human",
+      workerSummary: "waiting for restart-safe human input",
+      events: [],
+      updatedAt: new Date().toISOString()
+    } as any;
+
+    await store.save(projection);
+    const loaded = await store.findByRunId("run-task-snapshot");
+
+    expect(loaded?.task).toBeDefined();
+    expect(loaded?.task?.id).toBe("task-42");
+    expect(loaded?.task?.objective).toBe("keep snapshot");
+  });
+
+  it("tolerates legacy projections without task snapshots", async () => {
+    const redis = new FakeRedis() as any;
+    const store = new RunProjectionStore(redis);
+
+    await store.save({
+      run: {
+        id: "run-legacy",
+        taskId: "task-legacy",
+        adapterId: "copilot-pr",
+        state: "completed",
+        currentAttempt: 0
+      } as any,
+      adapterRunId: "a-legacy",
+      evidenceBundleId: "e-legacy",
+      evidenceLevel: "partial",
+      nextAction: "complete",
+      workerSummary: "legacy projection",
+      events: [],
+      updatedAt: new Date().toISOString()
+    } as any);
+
+    const listed = await store.listRecent(10);
+    const legacy = listed.find((entry) => entry.id === "run-legacy");
+    expect(legacy?.taskId).toBe("task-legacy");
+    expect(legacy?.risk_tier).toBeUndefined();
+  });
 });

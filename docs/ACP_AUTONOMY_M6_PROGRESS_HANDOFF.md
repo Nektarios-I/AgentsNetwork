@@ -47,6 +47,11 @@ This does **not** yet implement the full long-loop or migration matrix; it lands
   - cancel while awaiting_approval succeeds
   - resume while still waiting returns `409`
   - blocked resume when task snapshot is missing returns `409`
+- `packages/persistence/src/__tests__/run-projection-store.test.ts`
+  - task snapshots persist for restart durability
+  - legacy projections without task snapshots remain readable
+- `packages/orchestrator/src/__tests__/remediation-policy.test.ts`
+  - long-loop remediation escalates exactly at the max cycle boundary
 
 ---
 
@@ -56,8 +61,10 @@ This does **not** yet implement the full long-loop or migration matrix; it lands
 |------------|---------|--------|
 | 2026-07-28 | `vitest run tests/integration/control-plane-reliability.test.ts` | **4** passed |
 | 2026-07-28 | `vitest run tests/integration/control-plane-reliability.test.ts` | **7** passed |
+| 2026-07-28 | `vitest run packages/persistence/src/__tests__/run-projection-store.test.ts packages/orchestrator/src/__tests__/remediation-policy.test.ts` | **8** passed |
 | 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **174** passed |
 | 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **177** passed |
+| 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **179** passed |
 | 2026-07-28 | `pnpm -r typecheck` | Pass |
 | — | `pnpm test:e2e` | Not run (recommended) |
 
