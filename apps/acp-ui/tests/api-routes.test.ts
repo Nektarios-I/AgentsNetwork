@@ -231,7 +231,18 @@ describe("API routes", () => {
     mockRunRepoScript.mockResolvedValue(
       cliOk(
         JSON.stringify([
-          { id: "run-1", taskId: "t1", adapterId: "copilot-pr", state: "completed", updatedAt: "2026-07-15T00:00:00.000Z" }
+          {
+            id: "run-1",
+            taskId: "t1",
+            adapterId: "copilot-pr",
+            state: "awaiting_human",
+            risk_tier: "high",
+            phase: "awaiting_human",
+            actor: "human",
+            cycle: 2,
+            waiting: { kind: "human", ref_id: "human-1", reason: "budget_exhausted" },
+            updatedAt: "2026-07-15T00:00:00.000Z"
+          }
         ])
       )
     );
@@ -242,7 +253,30 @@ describe("API routes", () => {
     expect(response.statusCode).toBe(200);
     expect(body.source).toBe("server");
     expect(body.runs).toHaveLength(1);
+    expect(body.runs[0].risk_tier).toBe("high");
+    expect(body.runs[0].waiting.kind).toBe("human");
     expect(mockRunRepoScript).toHaveBeenCalledWith("scripts/dev-cli.mjs", ["run", "list", "--limit", "10"]);
+  });
+
+  it("GET /api/runs/:runId/usage bridges dev-cli run usage", async () => {
+    mockRunRepoScript.mockResolvedValue(
+      cliOk(
+        JSON.stringify({
+          runId: "run-1",
+          aggregate: { request_count: 3, has_unavailable: true },
+          budget_status: { enabled: true, state: "warning" }
+        })
+      )
+    );
+
+    const response = await app.inject({ method: "GET", url: "/api/runs/run-1/usage" });
+    const body = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.usage.aggregate.request_count).toBe(3);
+    expect(body.usage.budget_status.state).toBe("warning");
+    expect(mockRunRepoScript).toHaveBeenCalledWith("scripts/dev-cli.mjs", ["run", "usage", "run-1"]);
   });
 
   it("GET /api/env/check returns presence flags only", async () => {

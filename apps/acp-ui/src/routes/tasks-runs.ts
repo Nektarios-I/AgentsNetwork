@@ -109,6 +109,15 @@ interface RunSummary {
   taskId: string;
   adapterId: string;
   state: string;
+  risk_tier?: string;
+  phase?: string;
+  actor?: string;
+  cycle?: number;
+  waiting?: {
+    kind?: string;
+    ref_id?: string;
+    reason?: string;
+  };
   updatedAt: string;
 }
 
@@ -215,6 +224,31 @@ export async function registerRunRoutes(app: FastifyInstance): Promise<void> {
     return {
       ok: true,
       events: parsed.value,
+      command: cliResult.command
+    };
+  });
+
+  app.get<{ Params: { runId: string } }>("/api/runs/:runId/usage", async (request, reply) => {
+    const { runId } = request.params;
+    const cliResult = await runRepoScript("scripts/dev-cli.mjs", ["run", "usage", runId]);
+
+    if (cliResult.exitCode !== 0) {
+      const message = cliResult.stderr.includes("control-plane not reachable")
+        ? "Control-plane not reachable — start the stack first"
+        : "Run usage failed";
+      const failure = cliFailure(message, cliResult, cliResult.stderr.includes("control-plane") ? 503 : 502);
+      return reply.status(failure.statusCode).send(failure.body);
+    }
+
+    const parsed = tryParseJson<unknown>(cliResult.stdout);
+    if (!parsed.ok) {
+      const failure = cliFailure(`Could not parse dev-cli JSON: ${parsed.error}`, cliResult, 502);
+      return reply.status(failure.statusCode).send(failure.body);
+    }
+
+    return {
+      ok: true,
+      usage: parsed.value,
       command: cliResult.command
     };
   });
