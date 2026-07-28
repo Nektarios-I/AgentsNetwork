@@ -244,4 +244,114 @@ describe("control-plane reliability hardening", () => {
     expect(response.statusCode).toBe(409);
     expect(response.json().message).toContain("still waiting");
   });
+
+  it("survives control-plane restart between approval creation and decide", async () => {
+    const redis = new MemoryRedis() as never;
+    const deps1 = createDependencyContainer(redis);
+    const app1 = createApp(deps1);
+    await app1.ready();
+
+    const task = baseTask();
+    const run = baseRun("awaiting_approval", {
+      kind: "approval",
+      ref_id: "approval-3"
+    });
+
+    await deps1.runProjectionStore.save({
+      run,
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "await_approval",
+      workerSummary: "waiting",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const approval: ApprovalRecord = {
+      id: "approval-3",
+      task_id: task.id,
+      run_id: run.id,
+      risk_tier: "high",
+      action_proposal: { action_type: "complete_run", summary: "complete", details: {} },
+      evidence_bundle_id: "e1",
+      evidence_hash: "hash",
+      requested_human_action: "Approve",
+      status: "pending",
+      created_at: new Date(Date.now() - 60_000).toISOString(),
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      audit_history: []
+    };
+    await deps1.approvalStore.save(approval);
+
+    // Simulate control-plane restart: new app + dependency container, same Redis.
+    await app1.close();
+
+    const deps2 = createDependencyContainer(redis);
+    const app2 = createApp(deps2);
+    await app2.ready();
+
+    const response = await app2.inject({
+      method: "POST",
+      url: "/approvals/approval-3/decide",
+      payload: { decision: "approve", decided_by: "human" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const updatedProjection = await deps2.runProjectionStore.findByRunId(run.id);
+    expect(updatedProjection?.run.state).toBe("completed");
+
+    await app2.close();
+  });
+
+  it("allows cancel while awaiting_approval", async () => {
+    const task = baseTask();
+    const run = baseRun("awaiting_approval", {
+      kind: "approval",
+      ref_id: "approval-9"
+    });
+    await deps.runProjectionStore.save({
+      run,
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "await_approval",
+      workerSummary: "waiting",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/runs/run-1/cancel"
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().state).toBe("cancelled");
+  });
+
+  it("blocks manual resume when task snapshot is missing", async () => {
+    const run = baseRun("queued");
+    // Persist a projection with no `task` snapshot.
+    await deps.runProjectionStore.save({
+      run,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "retry",
+      workerSummary: "no task snapshot",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/runs/run-1/resume"
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().message).toContain("Cannot resume without persisted task snapshot");
+  });
 });

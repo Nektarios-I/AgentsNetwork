@@ -42,8 +42,11 @@ This does **not** yet implement the full long-loop or migration matrix; it lands
 - `tests/integration/control-plane-reliability.test.ts`
   - approval expiry escalates run
   - human-request deadline expiry escalates run
+  - survives control-plane restart between pending approval and decide
   - cancel while awaiting_human succeeds
+  - cancel while awaiting_approval succeeds
   - resume while still waiting returns `409`
+  - blocked resume when task snapshot is missing returns `409`
 
 ---
 
@@ -52,7 +55,9 @@ This does **not** yet implement the full long-loop or migration matrix; it lands
 | When (UTC) | Command | Result |
 |------------|---------|--------|
 | 2026-07-28 | `vitest run tests/integration/control-plane-reliability.test.ts` | **4** passed |
+| 2026-07-28 | `vitest run tests/integration/control-plane-reliability.test.ts` | **7** passed |
 | 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **174** passed |
+| 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **177** passed |
 | 2026-07-28 | `pnpm -r typecheck` | Pass |
 | — | `pnpm test:e2e` | Not run (recommended) |
 
