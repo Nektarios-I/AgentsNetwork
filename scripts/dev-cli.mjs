@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import { buildRuntimeEnv, readActiveSession } from "./dev-session.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const TERMINAL_STATES = new Set(["completed", "failed", "cancelled", "escalated"]);
 
@@ -15,6 +17,7 @@ function printUsage() {
   node scripts/dev-cli.mjs run cancel <runId>
   node scripts/dev-cli.mjs run resume <runId>
   node scripts/dev-cli.mjs run usage <runId>
+  node scripts/dev-cli.mjs run usage report <runId>
   node scripts/dev-cli.mjs run approvals list [runId]
   node scripts/dev-cli.mjs run approvals get <approvalId>
   node scripts/dev-cli.mjs run approvals decide <approvalId> --decision <value> [options]
@@ -22,6 +25,7 @@ function printUsage() {
   node scripts/dev-cli.mjs run questions get <requestId>
   node scripts/dev-cli.mjs run questions respond <requestId> --action <value> [options]
   node scripts/dev-cli.mjs attention list
+  node scripts/dev-cli.mjs policy inspect <policyProfile>
   node scripts/dev-cli.mjs webhook list [options]
   node scripts/dev-cli.mjs webhook replay <deliveryId> [options]
 
@@ -59,6 +63,7 @@ Shared options:
   --timeout <ms>           Follow timeout (default: 60000)
   --limit <n>              List recent runs (default: 20)
   --json                   Machine-readable JSON (default for most commands)
+  --no-json                Human-readable output for supported commands
   --source <name>          Filter webhook deliveries: github or cursor
   --logs                   Stream adapter stdout/stderr while following
   --log-stream <name>      Log stream: stdout, stderr, or both (default: stdout)
@@ -201,6 +206,11 @@ function parseFlags(argv) {
 
     if (arg === "--json") {
       flags.json = true;
+      continue;
+    }
+
+    if (arg === "--no-json") {
+      flags.json = false;
       continue;
     }
 
@@ -500,6 +510,62 @@ async function runUsage(runId, flags) {
   console.log(JSON.stringify(result, null, 2));
 }
 
+async function runUsageReport(runId, flags) {
+  const baseUrl = resolveControlPlaneBaseUrl(flags);
+  const result = await apiRequest(baseUrl, `/runs/${encodeURIComponent(runId)}/usage`);
+  if (flags.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+
+  const aggregate = result?.aggregate ?? {};
+  const budget = result?.budget_status ?? {};
+  const honesty = result?.honesty?.note ?? "Usage may be incomplete if provider usage is unavailable.";
+  console.log(`run_id: ${result?.runId ?? runId}`);
+  console.log(`requests: ${aggregate.request_count ?? 0}`);
+  console.log(
+    `tokens: ${
+      typeof aggregate.total_tokens === "number" ? aggregate.total_tokens : "unavailable"
+    }`
+  );
+  console.log(
+    `cost_usd: ${typeof aggregate.cost_usd === "number" ? aggregate.cost_usd : "unavailable"}`
+  );
+  console.log(`budget_state: ${budget?.enabled ? budget?.state : "disabled"}`);
+  console.log(`honesty: ${honesty}`);
+}
+
+function resolvePolicyPath(policyProfile) {
+  return resolve(process.cwd(), "config", "policies", `${policyProfile}.yaml`);
+}
+
+async function policyInspect(policyProfile, flags) {
+  const profile = (policyProfile ?? "").trim();
+  if (!profile) {
+    throw new Error("policy inspect requires a policy profile id");
+  }
+  const policyPath = resolvePolicyPath(profile);
+  if (!existsSync(policyPath)) {
+    throw new Error(`Policy profile not found: ${profile}`);
+  }
+  const content = readFileSync(policyPath, "utf8");
+  if (flags.json) {
+    console.log(
+      JSON.stringify(
+        {
+          policyProfile: profile,
+          path: policyPath,
+          content
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+  console.log(content);
+}
+
 async function approvalsList(runId, flags) {
   const baseUrl = resolveControlPlaneBaseUrl(flags);
   const path = runId
@@ -686,11 +752,24 @@ async function main() {
     }
 
     if (command === "run" && subcommand === "usage") {
-      const runId = rest[0];
-      if (!runId) {
+      const actionOrRunId = rest[0];
+      if (actionOrRunId === "report") {
+        const runId = rest[1];
+        if (!runId) {
+          throw new Error("run usage report requires a runId");
+        }
+        await runUsageReport(runId, flags);
+        return;
+      }
+      if (!actionOrRunId) {
         throw new Error("run usage requires a runId");
       }
-      await runUsage(runId, flags);
+      await runUsage(actionOrRunId, flags);
+      return;
+    }
+
+    if (command === "policy" && subcommand === "inspect") {
+      await policyInspect(rest[0], flags);
       return;
     }
 
