@@ -189,6 +189,7 @@ async function main() {
     console.log("- node scripts/bootstrap.mjs");
     console.log("- node scripts/dev-up.mjs");
     if (process.platform === "win32") {
+      console.log("- node scripts/ui-redis-start.mjs");
       console.log("- wsl -e bash -lc \"sudo service redis-server start\"");
     } else {
       console.log("- docker compose up -d redis");

@@ -16,6 +16,22 @@ function parseDiagnoseOutput(raw: string): string[] {
     .filter((line) => line.length > 0);
 }
 
+function resolveRedisEndpoint(redisUrl: string | undefined): { host: string; port: number; url: string } {
+  const url = redisUrl && redisUrl.trim().length > 0 ? redisUrl : "redis://127.0.0.1:6379";
+
+  try {
+    const parsed = new URL(url);
+    const port = Number.parseInt(parsed.port || "6379", 10);
+    return {
+      url,
+      host: parsed.hostname || "127.0.0.1",
+      port: Number.isInteger(port) ? port : 6379
+    };
+  } catch {
+    return { url: "redis://127.0.0.1:6379", host: "127.0.0.1", port: 6379 };
+  }
+}
+
 export async function registerStackRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/stack/status", async () => {
     const session = await readActiveSession();
@@ -23,8 +39,9 @@ export async function registerStackRoutes(app: FastifyInstance): Promise<void> {
     const httpHost = session?.httpHost ?? env.ACP_HTTP_HOST ?? "127.0.0.1";
     const httpPort = session?.httpPort ?? env.ACP_HTTP_PORT ?? "3000";
     const healthUrl = `http://${httpHost}:${httpPort}/health`;
+    const redis = resolveRedisEndpoint(session?.redisUrl ?? env.ACP_REDIS_URL);
 
-    const redisReachable = await checkRedisReachable("127.0.0.1", 6379);
+    const redisReachable = await checkRedisReachable(redis.host, redis.port);
     const health = await checkControlPlaneHealth(httpHost, httpPort);
 
     let sessionView = null;
@@ -65,7 +82,10 @@ export async function registerStackRoutes(app: FastifyInstance): Promise<void> {
         url: healthUrl
       },
       redis: {
-        reachable: redisReachable
+        reachable: redisReachable,
+        host: redis.host,
+        port: redis.port,
+        url: redis.url
       }
     };
   });
@@ -179,12 +199,19 @@ export async function registerStackRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const parsed = tryParseJson<{ ok?: boolean; message?: string }>(cliResult.stdout.trim());
-    const redisReachable = await checkRedisReachable("127.0.0.1", 6379);
+    const env = await buildRuntimeEnv();
+    const redis = resolveRedisEndpoint(env.ACP_REDIS_URL);
+    const redisReachable = await checkRedisReachable(redis.host, redis.port);
 
     return {
       ok: true,
       message: parsed.ok ? parsed.value.message : "Redis start command completed",
-      redis: { reachable: redisReachable },
+      redis: {
+        reachable: redisReachable,
+        host: redis.host,
+        port: redis.port,
+        url: redis.url
+      },
       command: cliResult.command,
       cliResult
     };

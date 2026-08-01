@@ -84,11 +84,12 @@
         : '<span class="status-down">DOWN</span>';
 
       const redisClass = body.redis.reachable ? "status-up" : "status-down";
+      const redisEndpoint = `${body.redis.host ?? "127.0.0.1"}:${body.redis.port ?? 6379}`;
 
       let html = `<p>Stack: ${stackLabel}</p>`;
-      html += `<p>Redis: <span class="${redisClass}">${body.redis.reachable ? "reachable" : "NOT reachable"}</span> (127.0.0.1:6379)</p>`;
+      html += `<p>Redis: <span class="${redisClass}">${body.redis.reachable ? "reachable" : "NOT reachable"}</span> (${redisEndpoint})</p>`;
       if (!body.redis.reachable) {
-        html += '<p><strong>Tip:</strong> Start Redis before starting the stack.</p>';
+        html += '<p><strong>Tip:</strong> Start Redis before starting the stack. On Windows, use <code>Start Redis</code> (opens WSL bind if needed).</p>';
       }
       html += `<p>Control-plane health: <a href="${body.health.url}" target="_blank">${body.health.url}</a> — ${body.health.reachable ? body.health.status || "ok" : "unreachable"}</p>`;
 

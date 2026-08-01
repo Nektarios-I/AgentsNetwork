@@ -10,6 +10,7 @@ import {
   isProcessAlive,
   terminateProcess
 } from "./dev-session.mjs";
+import { checkRedisReachable } from "./redis-local.mjs";
 
 function runNodeScript(scriptName, args = []) {
   const scriptPath = join(getProjectRoot(), "scripts", scriptName);
@@ -45,27 +46,6 @@ function checkTcpPort(host, port) {
     });
 
     server.listen(port, host);
-  });
-}
-
-function checkRedisReachable(host = "127.0.0.1", port = 6379) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port });
-    const timeout = setTimeout(() => {
-      socket.destroy();
-      resolve(false);
-    }, 1500);
-
-    socket.once("connect", () => {
-      clearTimeout(timeout);
-      socket.end();
-      resolve(true);
-    });
-
-    socket.once("error", () => {
-      clearTimeout(timeout);
-      resolve(false);
-    });
   });
 }
 

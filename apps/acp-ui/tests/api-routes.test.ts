@@ -97,6 +97,8 @@ describe("API routes", () => {
     expect(body.session.processes["control-plane"].alive).toBe(true);
     expect(body.health.status).toBe("ok");
     expect(body.redis.reachable).toBe(true);
+    expect(body.redis.host).toBe("127.0.0.1");
+    expect(body.redis.port).toBe(6379);
   });
 
   it("POST /api/tasks/submit parses dev-cli JSON and records recent run", async () => {
