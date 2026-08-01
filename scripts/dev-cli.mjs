@@ -3,8 +3,9 @@
 import { buildRuntimeEnv, readActiveSession } from "./dev-session.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isTerminalRunState, TERMINAL_STATES } from "./dev-cli-terminal.mjs";
 
-const TERMINAL_STATES = new Set(["completed", "failed", "cancelled", "escalated"]);
+export { isTerminalRunState, TERMINAL_STATES };
 
 function printUsage() {
   console.log(`Usage:
@@ -454,7 +455,7 @@ async function runFollow(runId, flags) {
       lastState = run.state;
     }
 
-    if (TERMINAL_STATES.has(run.state)) {
+    if (isTerminalRunState(run.state)) {
       if (flags.logs) {
         await pollRunLogs(baseUrl, runId, flags, logOffsets);
       }

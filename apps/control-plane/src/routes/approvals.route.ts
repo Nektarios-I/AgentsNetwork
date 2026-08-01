@@ -93,19 +93,50 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
       | { evidenceBundleId?: string; evidenceLevel?: string }
       | undefined;
     if (projection.evidenceBundleId && record.evidence_bundle_id === projection.evidenceBundleId) {
-      // hash checked when full bundle available in metadata
-      const stored_hash = (projection.run.metadata?.evidence_hash as string | undefined) ?? record.evidence_hash;
+      // Prefer projection metadata hash; do not fall back to the approval's own hash
+      // (that would make mismatch checks a no-op for unchanged records).
+      const stored_hash = projection.run.metadata?.evidence_hash as string | undefined;
       if (stored_hash && stored_hash !== record.evidence_hash) {
+        const now = new Date().toISOString();
         record.status = "invalidated";
         append_audit(record, "system", "invalidated", { reason: "evidence_hash_mismatch" });
         await dependencies.approvalStore.save(record);
+        const invalidated_event: Event = {
+          id: `event-${record.run_id}-approval-invalidated-${Date.now()}`,
+          runId: record.run_id,
+          taskId: record.task_id,
+          type: "approval_invalidated",
+          occurredAt: now,
+          source: "control-plane",
+          payload: { approval_id: record.id, reason: "evidence_hash_mismatch" }
+        };
+        await dependencies.runProjectionStore.save({
+          ...projection,
+          events: [...projection.events, invalidated_event],
+          updatedAt: now
+        });
         reply.code(409);
         return { message: "Approval invalidated because evidence changed." };
       }
     } else if (evidence_summary?.evidenceBundleId && record.evidence_bundle_id && evidence_summary.evidenceBundleId !== record.evidence_bundle_id) {
+      const now = new Date().toISOString();
       record.status = "invalidated";
       append_audit(record, "system", "invalidated", { reason: "evidence_bundle_changed" });
       await dependencies.approvalStore.save(record);
+      const invalidated_event: Event = {
+        id: `event-${record.run_id}-approval-invalidated-${Date.now()}`,
+        runId: record.run_id,
+        taskId: record.task_id,
+        type: "approval_invalidated",
+        occurredAt: now,
+        source: "control-plane",
+        payload: { approval_id: record.id, reason: "evidence_bundle_changed" }
+      };
+      await dependencies.runProjectionStore.save({
+        ...projection,
+        events: [...projection.events, invalidated_event],
+        updatedAt: now
+      });
       reply.code(409);
       return { message: "Approval invalidated because evidence bundle changed." };
     }

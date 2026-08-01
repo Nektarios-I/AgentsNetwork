@@ -152,6 +152,19 @@ async function waitForProcessStartup(processes, timeoutMs = 20_000) {
 export async function startE2eStack(options = {}) {
   const httpHost = options.httpHost ?? "127.0.0.1";
   const requestedPort = options.httpPort ?? Number.parseInt(process.env.ACP_E2E_HTTP_PORT ?? "3099", 10);
+  const defaultStubEnvOverrides = {
+    // Keep e2e deterministic: never depend on real GitHub/perplexity/cursor credentials.
+    ACP_GITHUB_TOKEN: "",
+    ACP_GITHUB_APP_ID: "",
+    ACP_GITHUB_APP_PRIVATE_KEY: "",
+    ACP_GITHUB_APP_INSTALLATION_ID: "",
+    ACP_PERPLEXITY_API_KEY: "",
+    ACP_CURSOR_API_KEY: "",
+    // In tests we want unsigned webhooks to be accepted unless the caller explicitly opts out.
+    ACP_GITHUB_WEBHOOK_ALLOW_UNSIGNED: "true",
+    ACP_GITHUB_WEBHOOK_SECRET: ""
+  };
+  const envOverrides = { ...defaultStubEnvOverrides, ...(options.envOverrides ?? {}) };
 
   if (!Number.isInteger(requestedPort) || requestedPort < 1) {
     throw new Error(`Invalid e2e HTTP port: ${requestedPort}`);
@@ -167,7 +180,8 @@ export async function startE2eStack(options = {}) {
     ACP_HTTP_HOST: httpHost,
     ACP_HTTP_PORT: String(requestedPort),
     ACP_LOG_FORMAT: "json",
-    NODE_ENV: "test"
+    NODE_ENV: "test",
+    ...envOverrides
   });
 
   const sessionPath = join(getLogsRoot(), `e2e-${formatSessionId()}`);

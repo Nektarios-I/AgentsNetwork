@@ -1,4 +1,5 @@
 import type { CollaborationSummary, EvidenceLevel, Event, Run, Task, UsageAggregate, BudgetStatus } from "@acp/contracts";
+import { normalize_legacy_projection, summarize_projection } from "./legacy-projection.ts";
 
 type Redis = {
   set(key: string, value: string): Promise<unknown>;
@@ -65,7 +66,7 @@ export class RunProjectionStore {
       return undefined;
     }
 
-    return JSON.parse(raw) as RunProjection;
+    return normalize_legacy_projection(JSON.parse(raw) as RunProjection);
   }
 
   async listRecent(limit = 20): Promise<RunSummary[]> {
@@ -79,18 +80,7 @@ export class RunProjectionStore {
         continue;
       }
 
-      summaries.push({
-        id: projection.run.id,
-        taskId: projection.run.taskId,
-        adapterId: projection.run.adapterId,
-        state: projection.run.state,
-        risk_tier: projection.run.risk_tier ?? projection.task?.risk_tier,
-        phase: projection.run.phase,
-        actor: projection.run.actor,
-        cycle: projection.run.cycle ?? projection.run.currentAttempt,
-        waiting: projection.run.waiting,
-        updatedAt: projection.updatedAt
-      });
+      summaries.push(summarize_projection(projection));
     }
 
     return summaries;

@@ -6,6 +6,7 @@ export * from "./event-repository.ts";
 export * from "./human-request-store.ts";
 export * from "./run-repository.ts";
 export * from "./run-projection-store.ts";
+export * from "./legacy-projection.ts";
 export * from "./task-repository.ts";
 export * from "./webhook-delivery-store.ts";
 export * from "./usage-store.ts";

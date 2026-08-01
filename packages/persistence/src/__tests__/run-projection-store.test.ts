@@ -146,6 +146,32 @@ describe("RunProjectionStore", () => {
     const listed = await store.listRecent(10);
     const legacy = listed.find((entry) => entry.id === "run-legacy");
     expect(legacy?.taskId).toBe("task-legacy");
-    expect(legacy?.risk_tier).toBeUndefined();
+    // M6 migration: missing risk_tier defaults to medium on read
+    expect(legacy?.risk_tier).toBe("medium");
+  });
+
+  it("defaults missing risk_tier to medium when loading legacy projections", async () => {
+    const redis = new FakeRedis() as any;
+    const store = new RunProjectionStore(redis);
+
+    await store.save({
+      run: {
+        id: "run-no-tier",
+        taskId: "task-no-tier",
+        adapterId: "copilot-pr",
+        state: "awaiting_approval",
+        currentAttempt: 0
+      } as any,
+      adapterRunId: "a-1",
+      evidenceBundleId: "e-1",
+      evidenceLevel: "partial",
+      nextAction: "await_approval",
+      workerSummary: "legacy no risk_tier",
+      events: [],
+      updatedAt: new Date().toISOString()
+    } as any);
+
+    const loaded = await store.findByRunId("run-no-tier");
+    expect(loaded?.run.risk_tier).toBe("medium");
   });
 });

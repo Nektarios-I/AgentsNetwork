@@ -24,7 +24,7 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
       return {
         ...projection.run,
         task: projection.task,
-        risk_tier: projection.run.risk_tier ?? projection.task?.risk_tier,
+        risk_tier: projection.run.risk_tier ?? projection.task?.risk_tier ?? "medium",
         phase: projection.run.phase,
         actor: projection.run.actor,
         cycle: projection.run.cycle ?? projection.run.currentAttempt,

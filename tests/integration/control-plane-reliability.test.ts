@@ -354,4 +354,256 @@ describe("control-plane reliability hardening", () => {
     expect(response.statusCode).toBe(409);
     expect(response.json().message).toContain("Cannot resume without persisted task snapshot");
   });
+
+  it("allows cancel while running", async () => {
+    const task = baseTask();
+    const run = baseRun("running");
+    await deps.runProjectionStore.save({
+      run,
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "retry",
+      workerSummary: "running",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/runs/run-1/cancel"
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().state).toBe("cancelled");
+  });
+
+  it("allows cancel while waiting_for_external_event", async () => {
+    const task = baseTask();
+    const run = baseRun("waiting_for_external_event");
+    await deps.runProjectionStore.save({
+      run,
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "retry",
+      workerSummary: "waiting for adapter",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/runs/run-1/cancel"
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().state).toBe("cancelled");
+  });
+
+  it("invalidates approval on evidence hash mismatch and blocks resume", async () => {
+    const task = baseTask();
+    const run = baseRun("awaiting_approval", {
+      kind: "approval",
+      ref_id: "approval-inv-1"
+    });
+    await deps.runProjectionStore.save({
+      run: {
+        ...run,
+        metadata: {
+          evidence_hash: "hash-new",
+          workerOutcome: { evidenceBundleId: "e1" }
+        }
+      },
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "await_approval",
+      workerSummary: "waiting",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const approval: ApprovalRecord = {
+      id: "approval-inv-1",
+      task_id: task.id,
+      run_id: run.id,
+      risk_tier: "high",
+      action_proposal: { action_type: "complete_run", summary: "complete", details: {} },
+      evidence_bundle_id: "e1",
+      evidence_hash: "hash-old",
+      requested_human_action: "approve",
+      status: "pending",
+      created_at: new Date().toISOString(),
+      audit_history: []
+    };
+    await deps.approvalStore.save(approval);
+
+    const decide = await app.inject({
+      method: "POST",
+      url: "/approvals/approval-inv-1/decide",
+      payload: { decision: "approve", decided_by: "human" }
+    });
+    expect(decide.statusCode).toBe(409);
+    expect(decide.json().message).toContain("evidence changed");
+
+    const updatedApproval = await deps.approvalStore.findById("approval-inv-1");
+    expect(updatedApproval?.status).toBe("invalidated");
+
+    const resume = await app.inject({
+      method: "POST",
+      url: "/runs/run-1/resume"
+    });
+    expect(resume.statusCode).toBe(409);
+    expect(resume.json().message).toContain("still waiting");
+
+    const projection = await deps.runProjectionStore.findByRunId("run-1");
+    expect(projection?.events.some((event) => event.type === "approval_invalidated")).toBe(true);
+  });
+
+  it("survives control-plane restart between human request creation and respond", async () => {
+    const redis = new MemoryRedis() as never;
+    const deps1 = createDependencyContainer(redis);
+    const app1 = createApp(deps1);
+    await app1.ready();
+
+    const task = baseTask();
+    const run = baseRun("awaiting_human", {
+      kind: "human",
+      ref_id: "human-restart-1"
+    });
+
+    await deps1.runProjectionStore.save({
+      run,
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "await_human",
+      workerSummary: "waiting",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const humanRequest: HumanRequest = {
+      id: "human-restart-1",
+      task_id: task.id,
+      run_id: run.id,
+      kind: "clarification",
+      question: "Need answer after restart",
+      context_summary: "waiting",
+      options: [{ id: "continue", label: "Continue" }],
+      status: "open",
+      created_at: new Date().toISOString()
+    };
+    await deps1.humanRequestStore.save(humanRequest);
+    await app1.close();
+
+    const deps2 = createDependencyContainer(redis);
+    const app2 = createApp(deps2);
+    await app2.ready();
+
+    const listed = await app2.inject({
+      method: "GET",
+      url: "/human-requests?open=1"
+    });
+    expect(listed.statusCode).toBe(200);
+    expect((listed.json() as HumanRequest[]).some((item) => item.id === "human-restart-1")).toBe(true);
+
+    const fetched = await app2.inject({
+      method: "GET",
+      url: "/human-requests/human-restart-1"
+    });
+    expect(fetched.statusCode).toBe(200);
+    expect(fetched.json().status).toBe("open");
+
+    // Use reject (no BullMQ enqueue) to prove respond remains durable after CP restart
+    // without requiring a full Redis-compatible queue backend in this unit harness.
+    const respond = await app2.inject({
+      method: "POST",
+      url: "/human-requests/human-restart-1/respond",
+      payload: { action: "reject", responded_by: "human", comment: "cancel after restart" }
+    });
+    expect(respond.statusCode).toBe(200);
+    expect(respond.json().state).toBe("cancelled");
+
+    const projection = await deps2.runProjectionStore.findByRunId(run.id);
+    expect(projection?.run.state).toBe("cancelled");
+    expect(projection?.run.waiting).toBeUndefined();
+
+    await app2.close();
+  });
+
+  it("defaults missing risk_tier to medium on GET /runs/:id", async () => {
+    const task = baseTask();
+    delete (task as { risk_tier?: string }).risk_tier;
+    const run = baseRun("queued");
+    delete (run as { risk_tier?: string }).risk_tier;
+
+    await deps.runProjectionStore.save({
+      run,
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "retry",
+      workerSummary: "legacy",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/runs/run-1"
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().risk_tier).toBe("medium");
+  });
+
+  it("expires approvals via list open sweep", async () => {
+    const task = baseTask();
+    const run = baseRun("awaiting_approval", {
+      kind: "approval",
+      ref_id: "approval-list-1",
+      reason: "expired"
+    });
+    await deps.runProjectionStore.save({
+      run,
+      task,
+      adapterRunId: "adapter-1",
+      evidenceBundleId: "e1",
+      evidenceLevel: "sufficient",
+      nextAction: "await_approval",
+      workerSummary: "waiting",
+      events: [],
+      updatedAt: run.updatedAt
+    });
+    await deps.approvalStore.save({
+      id: "approval-list-1",
+      task_id: task.id,
+      run_id: run.id,
+      risk_tier: "high",
+      action_proposal: { action_type: "complete_run", summary: "complete", details: {} },
+      evidence_bundle_id: "e1",
+      evidence_hash: "hash",
+      requested_human_action: "approve",
+      status: "pending",
+      created_at: new Date(Date.now() - 60_000).toISOString(),
+      expires_at: new Date(Date.now() - 1_000).toISOString(),
+      audit_history: []
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/approvals?open=1"
+    });
+    expect(response.statusCode).toBe(200);
+    expect((response.json() as ApprovalRecord[]).every((item) => item.id !== "approval-list-1")).toBe(true);
+
+    const projection = await deps.runProjectionStore.findByRunId("run-1");
+    expect(projection?.run.state).toBe("escalated");
+  });
 });

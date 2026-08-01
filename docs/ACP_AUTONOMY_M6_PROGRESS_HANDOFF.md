@@ -1,79 +1,96 @@
 # ACP Autonomy M6 — Progress Handoff (for external LLM)
 
 **Date:** 2026-07-28  
-**Status:** COMPLETE — Milestone 6 reliability hardening slice; awaiting next approval  
+**Status:** COMPLETE — Milestone 6 reliability hardening fully closed  
 **Branch:** `cursor/acp-autonomy-m3-usage-budget-db64`  
 **Prior handoff:** `docs/ACP_AUTONOMY_M5_PROGRESS_HANDOFF.md`  
-**Planning:** `docs/ACP_AUTONOMY_AND_OPERATOR_IMPLEMENTATION_PLAN.md` §8 M6
+**Planning:** `docs/ACP_AUTONOMY_AND_OPERATOR_IMPLEMENTATION_PLAN.md` §8 M6  
+**Redis assumptions:** `docs/ACP_AUTONOMY_M6_REDIS_PERSISTENCE_ASSUMPTIONS.md`
 
 ---
 
-## 1. Mission completed in this M6 slice
+## 1. Mission completed
 
-Focused reliability hardening around waiting-state safety:
+M6 reliability hardening is complete across:
 
-1. Expire pending approvals on access/decide and escalate their waiting runs
-2. Expire pending human requests on access/respond and escalate their waiting runs
-3. Add route-level reliability tests for expiry, cancel-while-waiting, and blocked resume-while-waiting
-
-This does **not** yet implement the full long-loop or migration matrix; it lands a small reviewable M6 slice.
+1. Approval/human-request expiry → escalate waiting runs (API + real-stack E2E)
+2. Cancel matrix: `running`, `waiting_for_external_event`, `awaiting_approval`, `awaiting_human`
+3. Resume guards: still-waiting, missing task snapshot, after invalidate
+4. Evidence-hash invalidate emits `approval_invalidated` and blocks progress
+5. Control-plane restart durability for pending approval decide + human respond
+6. Worker requeue/crash while `awaiting_*` does not auto-progress
+7. Legacy projection migration: missing `risk_tier` → `medium` on read; missing task snapshot readable + resume blocked
+8. Long-loop remediation under `maxCycles` (unit + real-stack E2E)
+9. CLI `run follow` terminal contract excludes `awaiting_*` / `waiting_for_external_event`
+10. Redis persistence assumptions documented
 
 ---
 
-## 2. What changed
+## 2. What changed (final M6 slice)
 
-### Control-plane expiry handling
-- `apps/control-plane/src/routes/wait-expiry.ts`
-  - added `expire_approval_if_needed(...)`
-  - added `expire_human_request_if_needed(...)`
-  - both update durable records and escalate waiting runs with `run_escalated` events
+### Legacy migration
+- `packages/persistence/src/legacy-projection.ts`
+  - `resolve_legacy_risk_tier`, `normalize_legacy_projection`, `summarize_projection`
+- `packages/persistence/src/run-projection-store.ts`
+  - applies normalization on `findByRunId` / `listRecent`
+- `apps/control-plane/src/routes/runs.route.ts`
+  - `GET /runs/:id` defaults missing `risk_tier` to `medium`
 
-### Approval routes
+### Invalidate hardening
 - `apps/control-plane/src/routes/approvals.route.ts`
-  - sweeps approval expiry on list/get/decide
-  - expired approvals are no longer treated as open/pending
+  - evidence-hash mismatch no longer falls back to the approval’s own hash
+  - emits `approval_invalidated` event on invalidate
 
-### Human request routes
-- `apps/control-plane/src/routes/human-requests.route.ts`
-  - sweeps human-request expiry on list/get/respond and in `/attention`
-  - expired requests are excluded from open attention views
+### Waiting deadlines (opt-in)
+- `apps/worker/src/processors/run-task.processor.ts`
+  - `ACP_APPROVAL_EXPIRES_MS` / `ACP_HUMAN_REQUEST_DEADLINE_MS` (fallback `ACP_HUMAN_WAIT_MS`)
 
-### Reliability tests
-- `tests/integration/control-plane-reliability.test.ts`
-  - approval expiry escalates run
-  - human-request deadline expiry escalates run
-  - survives control-plane restart between pending approval and decide
-  - cancel while awaiting_human succeeds
-  - cancel while awaiting_approval succeeds
-  - resume while still waiting returns `409`
-  - blocked resume when task snapshot is missing returns `409`
-- `packages/persistence/src/__tests__/run-projection-store.test.ts`
-  - task snapshots persist for restart durability
-  - legacy projections without task snapshots remain readable
-- `packages/orchestrator/src/__tests__/remediation-policy.test.ts`
-  - long-loop remediation escalates exactly at the max cycle boundary
+### CLI terminal contract
+- `scripts/dev-cli-terminal.mjs` shared `TERMINAL_STATES` / `isTerminalRunState`
+- `scripts/dev-cli.mjs` imports the shared helper
+
+### E2E harness
+- `scripts/e2e-stack.mjs` stub-integration defaults + `envOverrides`
+
+### Docs
+- `docs/ACP_AUTONOMY_M6_REDIS_PERSISTENCE_ASSUMPTIONS.md`
 
 ---
 
-## 3. Observed validation
+## 3. Test coverage map
+
+| M6 requirement | Coverage |
+|----------------|----------|
+| Approval expiry + escalate | `control-plane-reliability.test.ts`, e2e |
+| Human deadline expiry + escalate | same |
+| Cancel while `awaiting_*` | reliability |
+| Cancel while `running` / `waiting_for_external_event` | reliability |
+| Resume while waiting → 409 | reliability |
+| Resume without task snapshot → 409 | reliability |
+| Invalidate on evidence hash change | reliability |
+| CP restart + approval decide | reliability |
+| CP restart + human respond | reliability |
+| Worker requeue while awaiting | `autonomy-m6-worker-await.test.ts` |
+| Legacy risk_tier → medium | `legacy-projection.test.ts`, store + GET run |
+| Long-loop maxCycles | remediation-policy unit + e2e long-loop |
+| CLI follow non-terminal awaiting_* | `dev-cli-m6-follow.test.ts` |
+| Redis assumptions | documented |
+
+---
+
+## 4. Observed validation
 
 | When (UTC) | Command | Result |
 |------------|---------|--------|
-| 2026-07-28 | `vitest run tests/integration/control-plane-reliability.test.ts` | **4** passed |
-| 2026-07-28 | `vitest run tests/integration/control-plane-reliability.test.ts` | **7** passed |
-| 2026-07-28 | `vitest run packages/persistence/src/__tests__/run-projection-store.test.ts packages/orchestrator/src/__tests__/remediation-policy.test.ts` | **8** passed |
-| 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **174** passed |
-| 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **177** passed |
-| 2026-07-28 | `vitest run --exclude 'tests/e2e/**'` | **179** passed |
+| 2026-07-28 | focused M6 integration/unit set | **26** passed |
+| 2026-07-28 | `pnpm test` | **195** passed |
 | 2026-07-28 | `pnpm -r typecheck` | Pass |
-| — | `pnpm test:e2e` | Not run (recommended) |
+| 2026-07-28 | `pnpm exec vitest run tests/e2e/autonomy-m6-expiry-and-long-loop.e2e.ts` | **3** passed |
+| 2026-07-28 | `pnpm test:e2e` (`--no-file-parallelism`) | **6** passed |
 
 ---
 
-## 4. Remaining recommended M6 work
+## 5. Remaining outside M6
 
-- Real-stack E2E for approval expiry / human-request expiry paths
-- Long-loop remediation coverage under max cycle boundaries
-- Explicit legacy projection migration test for missing task snapshots
-- Wider restart matrix across control-plane / worker / Redis restarts
-
+Autonomy roadmap milestones M0–M6 are complete at the planned scope.
+Any further work is post-M6 (ops hardening, live-provider soak, broader browser UI E2E, per-stack BullMQ queue names), not open M6 checklist items.

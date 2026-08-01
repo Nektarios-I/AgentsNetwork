@@ -748,6 +748,16 @@ export async function processRunTask(
   let attention_ref: string | undefined;
 
   if (decision.nextAction === "await_approval") {
+    // M6 reliability: optional expiry deadlines for waiting approvals.
+    // Disabled by default to avoid behavior changes unless explicitly configured.
+    const approvalExpiresMsRaw =
+      process.env.ACP_APPROVAL_EXPIRES_MS ?? process.env.ACP_HUMAN_WAIT_MS ?? "";
+    const approvalExpiresMs = Number.parseInt(approvalExpiresMsRaw, 10);
+    const expires_at =
+      Number.isFinite(approvalExpiresMs) && approvalExpiresMs > 0
+        ? new Date(Date.now() + approvalExpiresMs).toISOString()
+        : undefined;
+
     const approval = build_approval_record({
       task,
       run_id: runId,
@@ -755,7 +765,8 @@ export async function processRunTask(
       evidence_bundle: evidenceBundle,
       review_decision: reviewDecision,
       reason: decision.autonomy_reason,
-      correlation_id: runId
+      correlation_id: runId,
+      expires_at
     });
     await approvalStore.save(approval);
     waiting = {
@@ -767,13 +778,24 @@ export async function processRunTask(
   }
 
   if (decision.nextAction === "await_human") {
+    // M6 reliability: optional deadline for waiting human requests.
+    // Disabled by default to avoid behavior changes unless explicitly configured.
+    const humanDeadlineMsRaw =
+      process.env.ACP_HUMAN_REQUEST_DEADLINE_MS ?? process.env.ACP_HUMAN_WAIT_MS ?? "";
+    const humanDeadlineMs = Number.parseInt(humanDeadlineMsRaw, 10);
+    const deadline =
+      Number.isFinite(humanDeadlineMs) && humanDeadlineMs > 0
+        ? new Date(Date.now() + humanDeadlineMs).toISOString()
+        : undefined;
+
     const human_request = build_human_request({
       task,
       run_id: runId,
       risk_tier: decision.risk_tier,
       review_decision: reviewDecision,
       reason: decision.autonomy_reason,
-      correlation_id: runId
+      correlation_id: runId,
+      deadline
     });
     await humanRequestStore.save(human_request);
     waiting = {
