@@ -108,8 +108,19 @@
     }
 
     async function loadStatus() {
-      const { body } = await apiFetch("/api/stack/status");
-      renderStatus(body);
+      try {
+        const { body, response } = await apiFetch("/api/stack/status");
+        if (!body || typeof body !== "object") {
+          statusCard.innerHTML = `<p class="status-down">Error: empty status response (HTTP ${response?.status ?? "?"})</p>`;
+          return;
+        }
+        renderStatus(body);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        statusCard.innerHTML =
+          `<p class="status-down">UI API unreachable — ${message}</p>` +
+          `<p>If deps are missing, from repo root run: <code>pnpm -w install</code> then restart <code>pnpm -F acp-ui dev</code>.</p>`;
+      }
     }
 
     async function runAction(path, label, body) {
