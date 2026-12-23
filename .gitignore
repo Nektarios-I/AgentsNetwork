@@ -6,3 +6,13 @@ logs/
 /.turbo
 **/.turbo/
 *.tsbuildinfo
+
+# Secrets: keep only the example
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Browser profiles and other local control-plane state
+.acp/
+**/chrome-profile*/
