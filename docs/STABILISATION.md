@@ -16,22 +16,19 @@ analysis (C = critical, H = high).
 
 ## Phases
 
-The owner changed the order on 24 December 2026: prove the loop live before the full UI
-and the public release. ACP is now meant as an independent outer loop around agents that
+The owner changed the order on 24 December 2026: prove the loop live before the full UI. ACP is now meant as an independent outer loop around agents that
 already loop by themselves: it runs a task queue unattended, verifies results itself, and
 the owner checks in once or twice a day.
 
 | Part | Branch | State |
 |---|---|---|
-| Phase 1 Baseline | `stabilise/phase-1-baseline` | pull request 6, CI green, not merged |
-| Phase 2 Runtime matches tests | `stabilise/phase-2-runtime` | pull request 7, CI green, not merged |
-| Phase 3 Real review | `stabilise/phase-3-review` | pull request 8, CI green, not merged |
-| A: C5, C6, H1, H6, no duplicate submissions | `stabilise/phase-4-control` | done; see its pull request for CI |
-| B: H4 and daily limit, H10, H11, H12, run time limit, stop after repeated failures, one worktree and branch per run | `stabilise/section-b-unattended` | open |
-| C: task queue, parking, pull requests with evidence, check-in summary, configurable reviewer | `stabilise/section-c-outer-loop` | open |
+| Phases 1 to 3: baseline, runtime, real review | | on `main`; reviewed as pull requests 6 to 8 of the private archive |
+| A: C5, C6, H1, H6, no duplicate submissions | `section-a-control` | done; see its pull request for CI |
+| B: H4 and daily limit, H10, H11, H12, run time limit, stop after repeated failures, one worktree and branch per run | `section-b-unattended` | open |
+| C: task queue, parking, pull requests with evidence, check-in summary, configurable reviewer | `section-c-outer-loop` | open |
 | D: three live runs | | needs the owner's repository and spending limit |
 | E: ten tasks, agent alone against ACP | | needs the owner's approval of tasks and budget |
-| Full UI, README, public release | | only after the owner has seen E |
+| Full UI | | only after the owner has seen E |
 
 ## Defects
 
