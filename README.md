@@ -63,7 +63,7 @@ Stop everything with `node scripts/dev-down.mjs`. Details: [setup](SETUP.md) · 
 
 ## Status
 
-Version 0.2, under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, **but the coding agent and review service are replaced by stand-ins. It is not yet proven with live Cursor and Perplexity accounts.**
+Version 0.2.0 (milestone A22), under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, **but the coding agent and review service are replaced by stand-ins. It is not yet proven with live Cursor and Perplexity accounts.**
 
 - Only the Cursor adapter is supported. The other adapters are experimental.
 - Cancelling a run does not reliably stop the agent yet.
