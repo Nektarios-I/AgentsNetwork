@@ -28,6 +28,11 @@ export interface WorkspaceBaseline {
   snapshot: string;
 }
 
+/** Stub adapters cost nothing. */
+export function is_paid_worker(workspace: RunWorkspace): boolean {
+  return workspace.collection !== "simulated";
+}
+
 /** Where a worker's change can be read from. */
 export function resolveRunWorkspace(adapter_id: string, integration: ResolvedIntegrationConfiguration): RunWorkspace {
   if (adapter_id === "cursor-agent") {
@@ -107,7 +112,7 @@ async function collectChange(
   task: Task,
   attempt: number,
   signal?: AbortSignal
-): Promise<CollectedChange> {
+): Promise<CollectedChange & { snapshot?: string }> {
   if (workspace.collection === "simulated") {
     return simulateChange(task, attempt);
   }
@@ -138,7 +143,8 @@ async function collectChange(
     diff: change.diff,
     changed_files: change.changed_files,
     diff_truncated: change.truncated,
-    checks
+    checks,
+    snapshot: change.snapshot
   };
 }
 
@@ -154,10 +160,18 @@ export async function collectRunEvidence(input: {
   references: string[];
   /** Stops the tests. */
   signal?: AbortSignal;
-}): Promise<EvidenceBundle> {
+}): Promise<{ evidence: EvidenceBundle; reviewed_snapshot?: string }> {
   const { run, task, status } = input;
+  const { snapshot, ...change } = await collectChange(
+    input.workspace,
+    input.baseline,
+    input.integration,
+    task,
+    run.currentAttempt,
+    input.signal
+  );
 
-  return buildAdapterEvidenceBundle({
+  const evidence = buildAdapterEvidenceBundle({
     id: `evidence-${run.id}-a${run.currentAttempt}`,
     runId: run.id,
     taskId: task.id,
@@ -168,6 +182,7 @@ export async function collectRunEvidence(input: {
     statusResult: { ...status, summary: status.summary ? redactSecrets(status.summary) : undefined },
     adapterReferences: input.references,
     workerState: toWorkerState(status.state),
-    change: await collectChange(input.workspace, input.baseline, input.integration, task, run.currentAttempt, input.signal)
+    change
   });
+  return { evidence, reviewed_snapshot: snapshot };
 }

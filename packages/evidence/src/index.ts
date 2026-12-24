@@ -7,3 +7,4 @@ export * from "./test-results-collector.ts";
 export * from "./check-runner.ts";
 export * from "./redact.ts";
 export * from "./workspace-diff.ts";
+export * from "./worktree.ts";
