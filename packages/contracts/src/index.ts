@@ -10,5 +10,6 @@ export * from "./risk.schema.ts";
 export * from "./run.schema.ts";
 export * from "./run-transitions.ts";
 export * from "./task.schema.ts";
+export * from "./task-queue.schema.ts";
 export * from "./usage.schema.ts";
 export * from "./usage-helpers.ts";

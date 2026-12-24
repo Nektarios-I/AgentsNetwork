@@ -67,6 +67,17 @@ export const RunCancellationSchema = z.object({
   message: z.string().min(1)
 });
 
+/** What became of a completed run's pull request. */
+export const RunDeliverySchema = z.object({
+  /** "skipped": nothing changed, or pull requests are not set up and the work stays on its local branch. */
+  status: z.enum(["pending", "retrying", "delivered", "failed", "skipped"]),
+  attempts: z.number().int().nonnegative(),
+  url: z.string().url().optional(),
+  error: z.string().min(1).optional(),
+  next_try_at: z.string().datetime().optional()
+});
+
+export type RunDelivery = z.infer<typeof RunDeliverySchema>;
 export type RunCancellation = z.infer<typeof RunCancellationSchema>;
 export type NextAction = z.infer<typeof NextActionSchema>;
 export type RunState = z.infer<typeof RunStateSchema>;

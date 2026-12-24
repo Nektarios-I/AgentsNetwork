@@ -44,21 +44,98 @@ export async function createRunWorktree(input: {
   return { repository, path, branch, base_commit };
 }
 
-/**
- * Puts the reviewed change on the run's branch as one commit: what differs between the two
- * snapshots, without files that may hold secrets. Output of the setup command and of the
- * tests stays out, and commits made by the worker itself are replaced.
- */
-export async function commitReviewedChange(input: {
+interface ReviewedChange {
   worktree: RunWorktree;
   /** The folder before the worker started. */
   baseline: string;
   /** The folder as it was reviewed. */
   snapshot: string;
-  message: string;
-}): Promise<{ commit: string; withheld: string[] }> {
+}
+
+/**
+ * Puts the reviewed change on the run's branch as one commit: what differs between the two
+ * snapshots, without files that may hold secrets. Output of the setup command and of the
+ * tests stays out, and commits made by the worker itself are replaced.
+ */
+export async function commitReviewedChange(
+  input: ReviewedChange & { message: string }
+): Promise<{ commit: string; withheld: string[] }> {
+  const result = await create_commit(input);
+  await runGit(input.worktree.repository, ["update-ref", `refs/heads/${input.worktree.branch}`, result.commit]);
+  return result;
+}
+
+/** Runs `use` in a throwaway copy of the change, so that nothing it does reaches the run. */
+export async function withReviewCopy<T>(change: ReviewedChange, use: (folder: string) => Promise<T>): Promise<T> {
+  const { repository, path } = change.worktree;
+  const { commit } = await create_commit({ ...change, message: "Copy for a review" });
+  const copy = `${path}-review`;
+  await removeRunWorktree(repository, copy);
+  await runGit(repository, ["worktree", "add", "--quiet", "--detach", copy, commit]);
+  try {
+    return await use(copy);
+  } finally {
+    await removeRunWorktree(repository, copy);
+  }
+}
+
+/** Pushes the run's branch, but only if everything below its commit is on GitHub already. */
+export async function pushRunBranch(input: {
+  worktree: Pick<RunWorktree, "repository" | "branch" | "base_commit">;
+  url: string;
+  base_branch: string;
+  /** Authorization header; it is passed in the environment, not on the command line. */
+  authorization: string;
+}): Promise<void> {
+  const { repository, branch, base_commit } = input.worktree;
+  const env = {
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "credential.helper",
+    GIT_CONFIG_VALUE_0: "",
+    GIT_CONFIG_KEY_1: `http.${input.url}.extraHeader`,
+    GIT_CONFIG_VALUE_1: `Authorization: ${input.authorization}`
+  };
+  const base_ref = `refs/acp/base/${branch}`;
+  await runGit(
+    repository,
+    ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", input.url, `+refs/heads/${input.base_branch}:${base_ref}`],
+    env
+  );
+  try {
+    await runGit(repository, ["merge-base", "--is-ancestor", base_commit, base_ref]).catch((error: unknown) => {
+      throw new UnpublishedBaseError(input.base_branch, error);
+    });
+  } finally {
+    await runGit(repository, ["update-ref", "-d", base_ref]);
+  }
+  await runGit(repository, ["push", "--quiet", input.url, `refs/heads/${branch}:refs/heads/${branch}`], env);
+}
+
+export class UnpublishedBaseError extends Error {
+  constructor(base_branch: string, cause: unknown) {
+    super(
+      `The task started from commits that are not on GitHub in "${base_branch}". ` +
+        "Pushing its branch would publish them too. Push them yourself first, then deliver again.",
+      { cause }
+    );
+    this.name = "UnpublishedBaseError";
+  }
+}
+
+/** Whether a remote of the local repository is this GitHub repository. */
+export async function hasRemote(repository: string, owner: string, name: string): Promise<boolean> {
+  const wanted = `${owner}/${name}`.toLowerCase();
+  const remotes = await runGit(repository, ["remote", "-v"]);
+  return remotes.split("\n").some((line) => {
+    const url = (line.split(/\s+/)[1] ?? "").toLowerCase().replaceAll("\\", "/").replace(/\/$/, "").replace(/\.git$/, "");
+    return url.endsWith(`/${wanted}`) || url.endsWith(`:${wanted}`);
+  });
+}
+
+async function create_commit(input: ReviewedChange & { message: string }): Promise<{ commit: string; withheld: string[] }> {
   const { worktree, baseline, snapshot, message } = input;
-  const { repository, branch, base_commit } = worktree;
+  const { repository, base_commit } = worktree;
   const names = async (from: string): Promise<string[]> =>
     (await runGit(repository, ["diff", "--name-only", "--no-renames", "-z", from, snapshot])).split("\0").filter(Boolean);
 
@@ -87,7 +164,6 @@ export async function commitReviewedChange(input: {
               "commit-tree", "--no-gpg-sign", tree, "-p", base_commit, "-m", message
             ])
           ).trim();
-    await runGit(repository, ["update-ref", `refs/heads/${branch}`, commit]);
     return { commit, withheld };
   } finally {
     await rm(temporary, { recursive: true, force: true });
