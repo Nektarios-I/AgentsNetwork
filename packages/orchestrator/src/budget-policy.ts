@@ -62,7 +62,7 @@ export function resolve_effective_budget_policy(
     ),
     max_tokens_per_run: allow(tighten(base.max_tokens_per_run, overrides.max_tokens_per_run)),
     max_cost_usd_per_run: allow(tighten(base.max_cost_usd_per_run, overrides.max_cost_usd_per_run)),
-    max_context_chars: tighten(base.max_context_chars, overrides.max_context_chars),
+    max_context_chars: allow(tighten(base.max_context_chars, overrides.max_context_chars)),
     warn_ratio: overrides.warn_ratio ?? base.warn_ratio,
     on_exhaustion: overrides.on_exhaustion ?? base.on_exhaustion,
     dedupe_identical_task_submits:
@@ -76,6 +76,8 @@ export function evaluate_budget(input: {
   reviewer_call_count: number;
   context_chars?: number;
   pending_reviewer_call?: boolean;
+  /** The paid calls about to be made. They may use up a limit, but not exceed it. */
+  pending?: { requests: number; reviewer_calls: number; cost_usd: number };
 }): BudgetStatus {
   const { policy, aggregate } = input;
   if (!policy.enabled) {
@@ -95,11 +97,15 @@ export function evaluate_budget(input: {
   let active_limit: string | undefined;
   let pause_reason: string | undefined;
 
+  const pending =
+    input.pending ?? (input.pending_reviewer_call ? { requests: 1, reviewer_calls: 1, cost_usd: 0 } : undefined);
+
   const consider = (
     key: string,
     limit: number | undefined,
     current: number | undefined,
-    label: string
+    label: string,
+    planned = 0
   ): void => {
     if (limit === undefined) {
       return;
@@ -114,10 +120,12 @@ export function evaluate_budget(input: {
     }
     usage[key] = current;
     const warn_at = limit * policy.warn_ratio;
-    if (current >= limit) {
+    if (pending ? current + planned > limit : current >= limit) {
       state = "exhausted";
       active_limit = key;
-      pause_reason = `${label} budget exhausted (${current}/${limit}).`;
+      pause_reason = pending
+        ? `${label} budget does not allow the next step (used ${current}, next ${planned}, limit ${limit}).`
+        : `${label} budget exhausted (${current}/${limit}).`;
       reasons.push(pause_reason);
     } else if (current >= warn_at && state !== "exhausted") {
       if (state !== "unavailable_metrics") {
@@ -127,21 +135,22 @@ export function evaluate_budget(input: {
     }
   };
 
-  const pending_reviewer = input.pending_reviewer_call ? 1 : 0;
   consider(
     "max_requests_per_run",
     policy.max_requests_per_run,
-    aggregate.request_count + pending_reviewer,
-    "Request"
+    aggregate.request_count,
+    "Request",
+    pending?.requests
   );
   consider(
     "max_reviewer_calls_per_run",
     policy.max_reviewer_calls_per_run,
-    input.reviewer_call_count + pending_reviewer,
-    "Reviewer call"
+    input.reviewer_call_count,
+    "Reviewer call",
+    pending?.reviewer_calls
   );
   consider("max_tokens_per_run", policy.max_tokens_per_run, aggregate.total_tokens, "Token");
-  consider("max_cost_usd_per_run", policy.max_cost_usd_per_run, aggregate.cost_usd, "Cost USD");
+  consider("max_cost_usd_per_run", policy.max_cost_usd_per_run, aggregate.request_count === 0 ? 0 : aggregate.cost_usd, "Cost USD", pending?.cost_usd);
   consider("max_context_chars", policy.max_context_chars, input.context_chars, "Context size");
 
   return {
@@ -155,16 +164,17 @@ export function evaluate_budget(input: {
   };
 }
 
+/** A limit only stops actions that lead to more paid work. A finished review keeps its result. */
 export function apply_budget_action(
   next_action: NextAction,
   status: BudgetStatus,
   policy: BudgetPolicy
 ): NextAction {
-  if (status.state !== "exhausted") {
+  if (status.state !== "exhausted" || (next_action !== "remediate" && next_action !== "retry")) {
     return next_action;
   }
-  if (policy.on_exhaustion === "cancel") {
-    return "cancel";
+  if (policy.on_exhaustion === "cancel" || policy.on_exhaustion === "escalate") {
+    return policy.on_exhaustion;
   }
   return "await_human";
 }
@@ -177,7 +187,8 @@ export function compute_task_submit_fingerprint(task: Task): string {
     ref: task.targetRepository.ref ?? "",
     adapter: task.workerAdapterId,
     policy: task.policyProfile,
-    risk_tier: task.risk_tier ?? ""
+    risk_tier: task.risk_tier ?? "",
+    instructions: task.instructions?.trim() ?? ""
   });
   return createHash("sha256").update(material).digest("hex");
 }

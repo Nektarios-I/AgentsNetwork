@@ -17,7 +17,9 @@ export function resolve_answer_effect(
   selected_option_id?: string
 ): HumanAnswerEffect | undefined {
   if (!selected_option_id) {
-    return request.topic === "budget" || request.topic === "duplicate" ? "continue" : "revise";
+    return request.topic === "budget" || request.topic === "duplicate"
+      ? (request.options.find(({ id }) => id === "continue")?.effect ?? "continue")
+      : "revise";
   }
 
   const option = request.options.find(({ id }) => id === selected_option_id);
