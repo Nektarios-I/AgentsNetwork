@@ -28,11 +28,11 @@ export function resolve_budget_policy(policy: PolicyConfig): BudgetPolicy {
   return BudgetPolicySchema.parse(policy.budget ?? {});
 }
 
-/** Task metadata may tighten (never raise) numeric budget caps. */
+/** Task metadata may tighten (never raise) numeric budget caps. Each grant of the user allows the same amount again. */
 export function resolve_effective_budget_policy(
   policy: PolicyConfig,
   task?: Task,
-  approval_budget_cap?: number
+  grants = 0
 ): BudgetPolicy {
   const base = resolve_budget_policy(policy);
   const overrides = (task?.metadata?.budget_overrides ?? {}) as Partial<BudgetPolicy>;
@@ -50,22 +50,18 @@ export function resolve_effective_budget_policy(
     return Math.min(policy_value, override_value);
   };
 
-  let max_cost = tighten(base.max_cost_usd_per_run, overrides.max_cost_usd_per_run);
-  if (approval_budget_cap !== undefined) {
-    max_cost =
-      max_cost === undefined ? approval_budget_cap : Math.min(max_cost, approval_budget_cap);
-  }
+  const allow = (value: number | undefined): number | undefined =>
+    value === undefined ? undefined : value * (1 + grants);
 
   return BudgetPolicySchema.parse({
     ...base,
     enabled: base.enabled || Boolean(overrides.enabled),
-    max_requests_per_run: tighten(base.max_requests_per_run, overrides.max_requests_per_run),
-    max_reviewer_calls_per_run: tighten(
-      base.max_reviewer_calls_per_run,
-      overrides.max_reviewer_calls_per_run
+    max_requests_per_run: allow(tighten(base.max_requests_per_run, overrides.max_requests_per_run)),
+    max_reviewer_calls_per_run: allow(
+      tighten(base.max_reviewer_calls_per_run, overrides.max_reviewer_calls_per_run)
     ),
-    max_tokens_per_run: tighten(base.max_tokens_per_run, overrides.max_tokens_per_run),
-    max_cost_usd_per_run: max_cost,
+    max_tokens_per_run: allow(tighten(base.max_tokens_per_run, overrides.max_tokens_per_run)),
+    max_cost_usd_per_run: allow(tighten(base.max_cost_usd_per_run, overrides.max_cost_usd_per_run)),
     max_context_chars: tighten(base.max_context_chars, overrides.max_context_chars),
     warn_ratio: overrides.warn_ratio ?? base.warn_ratio,
     on_exhaustion: overrides.on_exhaustion ?? base.on_exhaustion,

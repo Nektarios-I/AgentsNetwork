@@ -1,17 +1,19 @@
 import type { Job } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
-import type { AgentAdapter, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
+import type { AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
 import type {
   BudgetStatus,
   CollaborationSummary,
   Event,
   ExecutionContext,
+  HumanAnswer,
   ReviewDecision,
   ReviewRequest,
   Run,
   Task,
   UsageAggregate
 } from "@acp/contracts";
+import { is_run_ended } from "@acp/contracts";
 import { loadPolicy, resolveIntegrationConfiguration } from "@acp/config-loader";
 import {
   apply_budget_action,
@@ -26,11 +28,11 @@ import {
   empty_collaboration_summary,
   evaluate_budget,
   evaluate_local_checks,
+  format_human_answers,
   measure_context_chars,
   orchestrateRun,
   resolve_collaboration_policy,
   resolve_effective_budget_policy,
-  transitionRunState,
   update_collaboration_summary,
   type NextAction
 } from "@acp/orchestrator";
@@ -57,6 +59,7 @@ import {
   resolveRunWorkspace,
   type WorkspaceBaseline
 } from "../integration/run-evidence.ts";
+import { RunEndedError, advance_run, stop_cancelled_worker, watch_run_end } from "../integration/run-control.ts";
 
 function projectRunState(nextAction: NextAction): Run["state"] {
   switch (nextAction) {
@@ -102,7 +105,15 @@ function projectEventType(nextAction: NextAction): Event["type"] {
   }
 }
 
-function buildExecutionContext(task: Task, runId: string, adapterId: string): ExecutionContext {
+function buildExecutionContext(
+  task: Task,
+  runId: string,
+  adapterId: string,
+  human_answers?: HumanAnswer[]
+): ExecutionContext {
+  const answers = format_human_answers(human_answers);
+  const instructions = [task.instructions, answers && `Answers from the user:\n${answers}`].filter(Boolean).join("\n\n");
+
   return {
     taskId: task.id,
     runId,
@@ -112,7 +123,7 @@ function buildExecutionContext(task: Task, runId: string, adapterId: string): Ex
     environment: {
       objective: task.objective,
       policyProfile: task.policyProfile,
-      ...(task.instructions ? { instructions: task.instructions } : {}),
+      ...(instructions ? { instructions } : {}),
       // Read by stub adapters only, to rehearse a failing worker without a provider.
       ...(task.metadata.workerSimulation === "fail" ? { simulate_worker: "fail" } : {})
     },
@@ -150,44 +161,26 @@ function hasReportedCompletion(projection: RunProjection | undefined): boolean {
   return Boolean((projection?.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt);
 }
 
-async function executeAdapterCycle(
-  adapter: AgentAdapter,
-  task: Task,
-  runId: string,
-  adapterId: string,
-  existing: RunProjection | undefined
-): Promise<{
-  submission: AdapterSubmissionResult;
-  status: AdapterStatusResult;
-  references: string[];
-}> {
-  // Work that was already submitted is never submitted again.
-  if (existing?.adapterRunId) {
-    const adapterRunId = existing.adapterRunId;
-    return {
-      submission: {
-        adapterRunId,
-        state: "running",
-        externalIds: (existing.run.metadata?.adapterSubmissionResult as { externalIds?: Record<string, string> } | undefined)
-          ?.externalIds,
-        metadata: existing.run.metadata?.adapterSubmissionResult as Record<string, unknown> | undefined,
-        isSynchronous: false
-      },
-      // A result that was already reported is final; asking again could return an older state.
-      status:
-        hasReportedCompletion(existing) && existing.run.metadata?.adapterStatusResult
-          ? (existing.run.metadata.adapterStatusResult as AdapterStatusResult)
-          : await adapter.getStatus(adapterRunId),
-      references: await adapter.collectReferences(adapterRunId)
-    };
+/** Why a delivered job has nothing to do. Jobs can be delivered twice or arrive late. */
+function reason_to_skip(projection: RunProjection): string | undefined {
+  const { state } = projection.run;
+  if (state === "awaiting_approval" || state === "awaiting_human") {
+    return "waiting_for_human";
   }
-
-  const submission = await adapter.submitTask(buildExecutionContext(task, runId, adapterId));
-  return {
-    submission,
-    status: await adapter.getStatus(submission.adapterRunId),
-    references: await adapter.collectReferences(submission.adapterRunId)
-  };
+  if (is_run_ended(state)) {
+    return "run_already_ended";
+  }
+  if (state === "remediation_requested") {
+    return "waiting_for_fix";
+  }
+  if (
+    state === "waiting_for_external_event" &&
+    projection.nextAction !== "await_checks" &&
+    !hasReportedCompletion(projection)
+  ) {
+    return "waiting_for_worker";
+  }
+  return undefined;
 }
 
 export async function processRunTask(
@@ -220,15 +213,10 @@ export async function processRunTask(
   const humanRequestStore = new HumanRequestStore(redis);
   const usageStore = new UsageStore(redis);
 
-  if (
-    existing?.run.state === "awaiting_approval" ||
-    existing?.run.state === "awaiting_human"
-  ) {
-    log.info("run is waiting for human attention; skipping worker execution", {
-      state: existing.run.state,
-      waiting: existing.run.waiting
-    });
-    return { runId, status: "waiting_for_human", decision: existing.nextAction };
+  const skip = existing && reason_to_skip(existing);
+  if (existing && skip) {
+    log.info("nothing to do for this job", { reason: skip, state: existing.run.state });
+    return { runId, status: skip, decision: existing.nextAction };
   }
 
   // Before any work is submitted: a missing or invalid policy must stop the run.
@@ -258,25 +246,8 @@ export async function processRunTask(
   const now = new Date().toISOString();
 
   const run = initializeRun(task, runId, existing, integrationModes);
-
-  if (run.state === "queued") {
-    run.state = transitionRunState(run.state, "submitted");
-  } else if (run.state === "remediation_requested" || run.state === "running" || run.state === "collecting_evidence" || is_check_reevaluation) {
-    run.state = "running";
-  }
-
-  run.updatedAt = now;
-
-  const workspace = resolveRunWorkspace(adapterManifest.id, integration);
-  const workspace_baseline = existing?.adapterRunId
-    ? (run.metadata.workspace_baseline as WorkspaceBaseline | undefined)
-    : await captureRunBaseline(workspace);
-
-  if (!existing?.adapterRunId) {
-    // Saved before the work is submitted: without it the change could not be told apart later.
-    run.metadata = { ...run.metadata, workspace_baseline };
+  if (!existing) {
     await runProjectionStore.save({
-      ...(existing ?? { events: [] }),
       run,
       task,
       adapterRunId: "",
@@ -285,12 +256,197 @@ export async function processRunTask(
       active_policy,
       nextAction: "retry",
       workerSummary: "Run accepted by worker.",
+      events: [],
       updatedAt: now
     });
   }
 
-  const { submission: adapterSubmissionResult, status: adapterStatusResult, references: adapterReferences } =
-    await executeAdapterCycle(adapter, task, runId, adapterManifest.id, existing);
+  // Only what this job sets is written back, so that events arriving meanwhile are kept.
+  const own_metadata: Record<string, unknown> = {};
+  const note = (values: Record<string, unknown>): void => {
+    Object.assign(own_metadata, values);
+    run.metadata = { ...run.metadata, ...values };
+  };
+  const save = async (
+    changes: Partial<Omit<RunProjection, "run" | "events">> & { run?: Partial<Run>; events?: Event[] }
+  ): Promise<RunProjection> => {
+    const updated_at = new Date().toISOString();
+    const { run: run_changes, events = [], ...rest } = changes;
+    const saved = await advance_run(runProjectionStore, runId, (current) => ({
+      ...current,
+      ...rest,
+      task,
+      active_policy,
+      run: {
+        ...current.run,
+        ...run_changes,
+        updatedAt: updated_at,
+        metadata: { ...current.run.metadata, integrationModes, ...own_metadata }
+      },
+      events: [...current.events, ...events],
+      updatedAt: updated_at
+    }));
+    Object.assign(run, saved.run);
+    return saved;
+  };
+  const fail = async (reason: string, payload: Record<string, unknown> = {}): Promise<void> => {
+    await save({
+      run: { state: "failed", phase: "failed", waiting: undefined },
+      nextAction: "escalate",
+      workerSummary: reason,
+      events: [
+        {
+          id: `event-${runId}-worker-failed-a${run.currentAttempt}-${Date.now()}`,
+          runId,
+          taskId,
+          type: "run_failed",
+          occurredAt: new Date().toISOString(),
+          source: "worker",
+          payload: { message: reason, attempt: run.currentAttempt, ...payload }
+        }
+      ]
+    });
+    getProcessMetrics().incrementCounter(ACP_METRICS.runsFailed);
+  };
+
+  if (existing && !existing.adapterRunId && existing.run.metadata.submission_started_at) {
+    await fail(
+      "ACP stopped while it submitted the task, so the worker may or may not have started. " +
+        "Check the workspace and the provider, then resume the run to submit it again."
+    );
+    return { runId, status: "submission_unknown" };
+  }
+
+  const workspace = resolveRunWorkspace(adapterManifest.id, integration);
+  const workspace_baseline =
+    (run.metadata.workspace_baseline as WorkspaceBaseline | undefined) ??
+    (existing?.adapterRunId ? undefined : await captureRunBaseline(workspace));
+  const budget_policy = resolve_effective_budget_policy(
+    policy,
+    task,
+    (run.metadata.budget_grants as number | undefined) ?? 0
+  );
+
+  let adapterSubmissionResult: AdapterSubmissionResult;
+
+  if (existing?.adapterRunId) {
+    // Work that was already submitted is never submitted again.
+    const previous = existing.run.metadata.adapterSubmissionResult as
+      | (Record<string, unknown> & { externalIds?: Record<string, string> })
+      | undefined;
+    adapterSubmissionResult = {
+      adapterRunId: existing.adapterRunId,
+      state: "running",
+      externalIds: previous?.externalIds,
+      metadata: previous,
+      isSynchronous: false
+    };
+  } else {
+    if (
+      budget_policy.enabled &&
+      budget_policy.dedupe_identical_task_submits &&
+      run.currentAttempt === 0 &&
+      !run.metadata.duplicate_of_run_id
+    ) {
+      const fingerprint = compute_task_submit_fingerprint(task);
+      const claim = await usageStore.claimSubmitFingerprint(fingerprint, runId);
+      if (!claim.claimed && claim.existing_run_id && claim.existing_run_id !== runId) {
+        log.info("duplicate task submit fingerprint detected", {
+          fingerprint,
+          existing_run_id: claim.existing_run_id
+        });
+        const human_request = build_human_request({
+          task,
+          run_id: runId,
+          risk_tier: task.risk_tier ?? "medium",
+          topic: "duplicate",
+          review_decision: {
+            verdict: "escalate",
+            severity: "medium",
+            confidence: "high",
+            summary: `Duplicate task submit detected (matches run ${claim.existing_run_id}).`,
+            reasons: ["Identical objective/repository/adapter/policy fingerprint recently submitted."],
+            blockingIssues: ["Confirm whether to continue this duplicate run."],
+            nonBlockingIssues: [],
+            recommendedActions: [],
+            findings: [],
+            needsRemediation: false,
+            shouldEscalate: true,
+            evidenceReferences: []
+          },
+          reason: `Duplicate submit of run ${claim.existing_run_id}`,
+          correlation_id: runId
+        });
+        await humanRequestStore.save(human_request);
+        note({ duplicate_of_run_id: claim.existing_run_id, submit_fingerprint: fingerprint });
+        await save({
+          run: {
+            state: "awaiting_human",
+            phase: "awaiting_human",
+            actor: "human",
+            waiting: { kind: "human", ref_id: human_request.id, reason: human_request.context_summary }
+          },
+          nextAction: "await_human",
+          workerSummary: `Duplicate submit of ${claim.existing_run_id}; waiting for human.`,
+          events: [
+            {
+              id: `event-${runId}-duplicate-submit`,
+              runId,
+              taskId,
+              type: "duplicate_submit_detected",
+              occurredAt: new Date().toISOString(),
+              source: "worker",
+              payload: { fingerprint, existing_run_id: claim.existing_run_id }
+            }
+          ]
+        });
+        return { runId, status: "waiting_for_human", decision: "await_human" };
+      }
+    }
+
+    // Saved before the work is submitted. Without the baseline the change could not be told
+    // apart later; without the time a repeated job could submit the same work again.
+    note({ workspace_baseline, submission_started_at: now });
+    await save({ run: { state: "submitted" }, nextAction: "retry", workerSummary: "Submitting the task to the worker." });
+    const submission = await adapter.submitTask(
+      buildExecutionContext(task, runId, adapterManifest.id, existing?.human_answers)
+    );
+    adapterSubmissionResult = submission;
+    note({
+      adapterSubmissionResult: {
+        adapterRunId: submission.adapterRunId,
+        state: submission.state,
+        externalIds: submission.externalIds,
+        initiatedAt: submission.metadata?.initiatedAt,
+        isSynchronous: submission.isSynchronous
+      }
+    });
+
+    // The id is kept even when the run was cancelled meanwhile: the work must then be stopped.
+    const recorded = await runProjectionStore.update(runId, (current) => ({
+      ...current,
+      adapterRunId: submission.adapterRunId,
+      run: {
+        ...current.run,
+        state: is_run_ended(current.run.state) ? current.run.state : "running",
+        metadata: { ...current.run.metadata, ...own_metadata }
+      }
+    }));
+    if (recorded && is_run_ended(recorded.run.state)) {
+      await stop_cancelled_worker(runProjectionStore, adapter, runId);
+      throw new RunEndedError(runId);
+    }
+  }
+
+  // A result that was already reported is final; asking again could return an older state.
+  const reported = hasReportedCompletion(existing)
+    ? (existing?.run.metadata.adapterStatusResult as AdapterStatusResult | undefined)
+    : undefined;
+  const adapterStatusResult = reported ?? (await adapter.getStatus(adapterSubmissionResult.adapterRunId));
+  note({ adapterStatusResult });
+  await save({});
+  const adapterReferences = await adapter.collectReferences(adapterSubmissionResult.adapterRunId);
+  note({ adapterReferences });
 
   log.info("adapter execution snapshot", {
     adapterRunId: adapterSubmissionResult.adapterRunId,
@@ -326,55 +482,29 @@ export async function processRunTask(
       isRerun: is_check_reevaluation || hasReportedCompletion(existing)
     })
   ) {
-    const deferredAt = new Date().toISOString();
-    const waitingRun: Run = {
-      ...run,
-      state: "waiting_for_external_event",
-      updatedAt: deferredAt,
-      metadata: {
-        ...run.metadata,
-        adapterSubmissionResult: {
-          adapterRunId: adapterSubmissionResult.adapterRunId,
-          state: adapterSubmissionResult.state,
-          externalIds: adapterSubmissionResult.externalIds,
-          initiatedAt: adapterSubmissionResult.metadata?.initiatedAt,
-          isSynchronous: adapterSubmissionResult.isSynchronous
-        },
-        adapterStatusResult,
-        adapterReferences
-      }
-    };
-
-    const waitingEvent: Event = {
-      id: `event-${runId}-waiting-for-adapter-${run.currentAttempt}`,
-      runId,
-      taskId,
-      type: "run_waiting_for_external_event",
-      occurredAt: deferredAt,
-      source: "worker",
-      payload: {
-        adapterRunId: adapterSubmissionResult.adapterRunId,
-        adapterId: adapterManifest.id,
-        adapterState: adapterStatusResult.state
-      }
-    };
-
-    const projectionBeforeDefer = await runProjectionStore.findByRunId(runId);
-    await runProjectionStore.save({
-      run: waitingRun,
-      task,
-      active_policy,
-      adapterRunId: adapterSubmissionResult.adapterRunId,
-      evidenceBundleId: "",
-      evidenceLevel: "minimal",
+    await save({
+      run: { state: "waiting_for_external_event" },
       nextAction: "retry",
       workerSummary: `Waiting for ${adapterManifest.id} to finish (${adapterStatusResult.state}).`,
-      events: [...(projectionBeforeDefer?.events ?? []), waitingEvent],
-      updatedAt: deferredAt
+      events: [
+        {
+          id: `event-${runId}-waiting-for-adapter-${run.currentAttempt}`,
+          runId,
+          taskId,
+          type: "run_waiting_for_external_event",
+          occurredAt: new Date().toISOString(),
+          source: "worker",
+          payload: {
+            adapterRunId: adapterSubmissionResult.adapterRunId,
+            adapterId: adapterManifest.id,
+            adapterState: adapterStatusResult.state
+          }
+        }
+      ]
     });
 
-    const adapterPollQueue = createAdapterPollQueue(redis);
-    await adapterPollQueue.add(
+    // No job id: BullMQ would silently drop the job of a resumed run that reuses one.
+    await createAdapterPollQueue(redis).add(
       "adapter-poll",
       {
         runId,
@@ -384,10 +514,7 @@ export async function processRunTask(
         adapterId: adapterManifest.id,
         pollAttempt: 1
       },
-      {
-        jobId: `adapter-poll-${runId}-a${run.currentAttempt}-1`,
-        delay: Number.parseInt(process.env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10)
-      }
+      { delay: Number.parseInt(process.env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10) }
     );
 
     log.info("async adapter completion deferred to adapter-poll queue", {
@@ -400,54 +527,25 @@ export async function processRunTask(
     return { runId, status: "adapter_poll_scheduled" };
   }
 
-  run.metadata = {
-    ...run.metadata,
-    adapterSubmissionResult: {
-      adapterRunId: adapterSubmissionResult.adapterRunId,
-      state: adapterSubmissionResult.state,
-      externalIds: adapterSubmissionResult.externalIds,
-      initiatedAt: adapterSubmissionResult.metadata?.initiatedAt,
-      isSynchronous: adapterSubmissionResult.isSynchronous
-    },
-    adapterStatusResult,
-    adapterReferences
-  };
-
   if (adapterStatusResult.state === "failed" || adapterStatusResult.state === "cancelled") {
     // Nothing to test or review, and no paid review for work that did not succeed.
-    const failed_at = new Date().toISOString();
     const reason = adapterStatusResult.summary ?? `The worker reported "${adapterStatusResult.state}".`;
-    const latest = await runProjectionStore.findByRunId(runId);
-    await runProjectionStore.save({
-      ...(latest ?? { evidenceBundleId: "", evidenceLevel: "minimal" as const }),
-      run: { ...run, state: "failed", phase: "failed", waiting: undefined, updatedAt: failed_at },
-      task,
-      active_policy,
-      adapterRunId: adapterSubmissionResult.adapterRunId,
-      nextAction: "escalate",
-      workerSummary: `Worker ${adapterManifest.id} did not succeed: ${reason}`,
-      events: [
-        ...(latest?.events ?? []),
-        {
-          id: `event-${runId}-worker-failed-a${run.currentAttempt}`,
-          runId,
-          taskId,
-          type: "run_failed",
-          occurredAt: failed_at,
-          source: "worker",
-          payload: { adapterState: adapterStatusResult.state, message: reason, attempt: run.currentAttempt }
-        }
-      ],
-      updatedAt: failed_at
+    await fail(`Worker ${adapterManifest.id} did not succeed: ${reason}`, {
+      adapterState: adapterStatusResult.state
     });
     log.warn("worker did not succeed; run failed", { adapterState: adapterStatusResult.state });
-    getProcessMetrics().incrementCounter(ACP_METRICS.runsFailed);
     return { runId, status: "worker_failed" };
   }
+
+  await save({
+    run: { state: "collecting_evidence", waiting: undefined },
+    workerSummary: "Collecting the change and running the tests."
+  });
 
   const evidenceStore = new EvidenceStore(redis);
   const reviewed_evidence =
     is_check_reevaluation && existing ? await evidenceStore.findById(existing.evidenceBundleId) : undefined;
+  const run_end = watch_run_end(runProjectionStore, runId);
   const evidenceBundle =
     reviewed_evidence ??
     (await collectRunEvidence({
@@ -459,35 +557,31 @@ export async function processRunTask(
       integration,
       submission: adapterSubmissionResult,
       status: adapterStatusResult,
-      references: adapterReferences
-    }));
+      references: adapterReferences,
+      signal: run_end.signal
+    }).finally(run_end.stop));
+  run_end.stop();
 
-  run.metadata = {
-    ...run.metadata,
+  note({
     evidenceBundle: {
       id: evidenceBundle.id,
       level: evidenceBundle.level,
       referenceCount: evidenceBundle.references.length,
       attempt: run.currentAttempt
     }
-  };
+  });
+  // Also the point where a run that was cancelled during the tests stops, before a paid review.
+  await save({ run: { state: "review_in_progress" }, workerSummary: "Reviewing the change." });
 
   const collaboration_policy = resolve_collaboration_policy(policy);
-  const approval_budget_cap =
-    typeof (existing?.run.metadata?.approval_constraints as { budget_cap?: number } | undefined)
-      ?.budget_cap === "number"
-      ? (existing?.run.metadata?.approval_constraints as { budget_cap: number }).budget_cap
-      : undefined;
-  const budget_policy = resolve_effective_budget_policy(policy, task, approval_budget_cap);
-  const prior_projection = await runProjectionStore.findByRunId(runId);
   const prior_collaboration: CollaborationSummary =
-    prior_projection?.collaboration_summary ?? empty_collaboration_summary();
+    existing?.collaboration_summary ?? empty_collaboration_summary();
   const evidence_hash = compute_evidence_hash(evidenceBundle);
   const cycle = run.currentAttempt;
   const cycle_reason =
     run.currentAttempt > 0
       ? ("remediation" as const)
-      : prior_projection?.run.metadata?.human_response
+      : existing?.human_answers?.length
         ? ("human_resume" as const)
         : ("initial" as const);
 
@@ -503,100 +597,6 @@ export async function processRunTask(
       ...evidenceBundle.testResults
     ])
   });
-
-  if (
-    budget_policy.enabled &&
-    budget_policy.dedupe_identical_task_submits &&
-    run.currentAttempt === 0 &&
-    !existing?.adapterRunId
-  ) {
-    const fingerprint = compute_task_submit_fingerprint(task);
-    const claim = await usageStore.claimSubmitFingerprint(fingerprint, runId);
-    if (!claim.claimed && claim.existing_run_id && claim.existing_run_id !== runId) {
-      log.info("duplicate task submit fingerprint detected", {
-        fingerprint,
-        existing_run_id: claim.existing_run_id
-      });
-      const now_dup = new Date().toISOString();
-      const dup_event: Event = {
-        id: `event-${runId}-duplicate-submit`,
-        runId,
-        taskId,
-        type: "duplicate_submit_detected",
-        occurredAt: now_dup,
-        source: "worker",
-        payload: { fingerprint, existing_run_id: claim.existing_run_id }
-      };
-      const prior = (await runProjectionStore.findByRunId(runId))?.events ?? [];
-      await runProjectionStore.save({
-        run: {
-          ...run,
-          state: "awaiting_human",
-          phase: "awaiting_human",
-          actor: "human",
-          waiting: {
-            kind: "human",
-            ref_id: `duplicate-${fingerprint.slice(0, 12)}`,
-            reason: `Duplicate task submit of run ${claim.existing_run_id}`
-          },
-          updatedAt: now_dup,
-          metadata: {
-            ...run.metadata,
-            duplicate_of_run_id: claim.existing_run_id,
-            submit_fingerprint: fingerprint
-          }
-        },
-        task,
-        active_policy,
-        adapterRunId: "",
-        evidenceBundleId: evidenceBundle.id,
-        evidenceLevel: evidenceBundle.level,
-        nextAction: "await_human",
-        workerSummary: `Duplicate submit of ${claim.existing_run_id}; waiting for human.`,
-        events: [...prior, dup_event],
-        budget_status,
-        usage_summary,
-        updatedAt: now_dup
-      });
-      const human_request = build_human_request({
-        task,
-        run_id: runId,
-        risk_tier: task.risk_tier ?? "medium",
-        review_decision: {
-          verdict: "escalate",
-          severity: "medium",
-          confidence: "high",
-          summary: `Duplicate task submit detected (matches run ${claim.existing_run_id}).`,
-          reasons: ["Identical objective/repository/adapter/policy fingerprint recently submitted."],
-          blockingIssues: ["Confirm whether to continue this duplicate run."],
-          nonBlockingIssues: [],
-          recommendedActions: ["Cancel this run", "Allow this run to continue"],
-          findings: [],
-          needsRemediation: false,
-          shouldEscalate: true,
-          evidenceReferences: []
-        },
-        reason: `Duplicate submit of run ${claim.existing_run_id}`,
-        correlation_id: runId
-      });
-      await humanRequestStore.save(human_request);
-      const projection = await runProjectionStore.findByRunId(runId);
-      if (projection) {
-        await runProjectionStore.save({
-          ...projection,
-          run: {
-            ...projection.run,
-            waiting: {
-              kind: "human",
-              ref_id: human_request.id,
-              reason: human_request.context_summary
-            }
-          }
-        });
-      }
-      return { runId, status: "waiting_for_human", decision: "await_human" };
-    }
-  }
 
   const local_check = evaluate_local_checks(evidenceBundle);
   let reviewDecision: ReviewDecision;
@@ -692,6 +692,7 @@ export async function processRunTask(
       summary: `Review evidence for task ${task.objective} (attempt ${run.currentAttempt})`,
       objective: task.objective,
       instructions: task.instructions,
+      human_answers: format_human_answers(existing?.human_answers),
       compact_context,
       collaboration_cycle: cycle,
       createdAt: now
@@ -770,6 +771,9 @@ export async function processRunTask(
   }
 
   await evidenceStore.save(evidenceBundle);
+
+  // Events, such as GitHub checks, may have arrived during the review.
+  await save({});
 
   let decision = orchestrateRun(
     task,
@@ -863,7 +867,6 @@ export async function processRunTask(
       Number.isFinite(humanDeadlineMs) && humanDeadlineMs > 0
         ? new Date(Date.now() + humanDeadlineMs).toISOString()
         : undefined;
-
     const human_request = build_human_request({
       task,
       run_id: runId,
@@ -871,8 +874,19 @@ export async function processRunTask(
       review_decision: reviewDecision,
       reason: decision.autonomy_reason,
       correlation_id: runId,
-      deadline
+      deadline,
+      topic: budget_blocked_reviewer || budget_status.state === "exhausted" ? "budget" : "review"
     });
+    // Continuing past a budget is asked each time; any other question only once.
+    if (
+      human_request.topic !== "budget" &&
+      existing?.human_answers?.some(({ fingerprint }) => fingerprint === human_request.fingerprint)
+    ) {
+      await fail(
+        `Stopped: the same question came up again although it was already answered: ${reviewDecision.summary}`
+      );
+      return { runId, status: "question_repeated" };
+    }
     await humanRequestStore.save(human_request);
     waiting = {
       kind: "human",
@@ -886,8 +900,7 @@ export async function processRunTask(
     waiting = { kind: "checks", ref_id: "github-checks", reason: decision.autonomy_reason };
   }
 
-  const projectedRun: Run = {
-    ...run,
+  const run_changes: Partial<Run> = {
     state: projectedState,
     risk_tier: decision.risk_tier,
     phase:
@@ -911,42 +924,41 @@ export async function processRunTask(
             ? "local_checks"
             : "reviewer",
     cycle,
-    waiting,
-    updatedAt: new Date().toISOString(),
-    metadata: {
-      ...run.metadata,
-      evidence_hash,
-      cycle_reason: collaboration_summary.current_reason,
-      findings: decision.findings,
-      collaboration_summary,
-      workerOutcome: {
-        nextAction: decision.nextAction,
-        rawNextAction: decision.rawNextAction,
-        projectedState,
-        workerSummary,
-        evidenceBundleId: evidenceBundle.id,
-        evidenceLevel: evidenceBundle.level,
-        adapterRunId: adapterSubmissionResult.adapterRunId,
-        reviewVerdict: reviewDecision.verdict,
-        reviewerMode: budget_blocked_reviewer
-          ? "budget-gate"
-          : skipped_reviewer
-            ? "local-checks"
-            : "reviewer",
-        githubMode: integration.github.mode,
-        cursorMode: integration.cursor.mode,
-        attempt: run.currentAttempt,
-        risk_tier: decision.risk_tier,
-        autonomy_reason: decision.autonomy_reason,
-        attention_ref,
-        non_progress: decision.non_progress,
-        identical_blocking_streak: decision.identical_blocking_streak,
-        skipped_reviewer,
-        budget_blocked_reviewer,
-        budget_state: budget_status.state
-      }
-    }
+    waiting
   };
+  note({
+    ...run.metadata,
+    evidence_hash,
+    cycle_reason: collaboration_summary.current_reason,
+    findings: decision.findings,
+    collaboration_summary,
+    workerOutcome: {
+      nextAction: decision.nextAction,
+      rawNextAction: decision.rawNextAction,
+      projectedState,
+      workerSummary,
+      evidenceBundleId: evidenceBundle.id,
+      evidenceLevel: evidenceBundle.level,
+      adapterRunId: adapterSubmissionResult.adapterRunId,
+      reviewVerdict: reviewDecision.verdict,
+      reviewerMode: budget_blocked_reviewer
+        ? "budget-gate"
+        : skipped_reviewer
+          ? "local-checks"
+          : "reviewer",
+      githubMode: integration.github.mode,
+      cursorMode: integration.cursor.mode,
+      attempt: run.currentAttempt,
+      risk_tier: decision.risk_tier,
+      autonomy_reason: decision.autonomy_reason,
+      attention_ref,
+      non_progress: decision.non_progress,
+      identical_blocking_streak: decision.identical_blocking_streak,
+      skipped_reviewer,
+      budget_blocked_reviewer,
+      budget_state: budget_status.state
+    }
+  });
 
   const event_time = new Date().toISOString();
   const extra_events: Event[] = [
@@ -1071,12 +1083,8 @@ export async function processRunTask(
     }
   };
 
-  const projectionBeforeFinalize = await runProjectionStore.findByRunId(runId);
-  const priorEvents = projectionBeforeFinalize?.events ?? [];
-
-  await runProjectionStore.save({
-    run: projectedRun,
-    task,
+  await save({
+    run: run_changes,
     adapterRunId: adapterSubmissionResult.adapterRunId,
     evidenceBundleId: evidenceBundle.id,
     evidenceLevel: evidenceBundle.level,
@@ -1084,17 +1092,15 @@ export async function processRunTask(
     workerSummary,
     last_review_verdict: reviewDecision.verdict,
     last_review: { decision: reviewDecision, evidence_hash },
-    active_policy,
     collaboration_summary,
     usage_summary,
     budget_status,
-    events: [...priorEvents, ...extra_events, syncedEvent],
-    updatedAt: projectedRun.updatedAt
+    events: [...extra_events, syncedEvent]
   });
 
   if (decision.nextAction === "remediate") {
     const remediationQueue = createRemediationQueue(redis);
-    const instructions = buildRemediationInstructions(reviewDecision);
+    const instructions = buildRemediationInstructions(reviewDecision, existing?.human_answers);
 
     await remediationQueue.add("remediation", {
       runId,
@@ -1126,54 +1132,60 @@ export async function processRunTask(
     decision: decision.nextAction
   };
   } catch (error) {
+    if (error instanceof RunEndedError) {
+      log.info("run ended while this job worked on it; its result was dropped");
+      return { runId, status: "run_ended" };
+    }
+
     const message = error instanceof Error ? error.message : String(error);
     const failedAt = new Date().toISOString();
-    const failedProjection = await runProjectionStore.findByRunId(runId);
-
     log.error("run-task processing failed", { error: message });
 
-    const failedRun: Run = {
-      ...(failedProjection?.run ?? {
-        id: runId,
-        taskId,
-        adapterId: task.workerAdapterId,
-        currentAttempt: 0,
-        createdAt: failedAt
-      }),
-      state: "failed",
-      updatedAt: failedAt,
-      metadata: {
-        ...(failedProjection?.run.metadata ?? {}),
-        workerFailure: {
-          message,
-          at: failedAt,
-          component: "run-task-processor"
-        }
-      }
-    };
-
-    const failureEvent: Event = {
-      id: `event-${runId}-failed-${Date.now()}`,
-      runId,
-      taskId,
-      type: "run_failed",
-      occurredAt: failedAt,
-      source: "worker",
-      payload: { message }
-    };
-
-    await runProjectionStore.save({
-      ...failedProjection,
+    const failed = (current: RunProjection | undefined): RunProjection => ({
+      ...current,
       task,
-      run: failedRun,
-      adapterRunId: failedProjection?.adapterRunId ?? "",
-      evidenceBundleId: failedProjection?.evidenceBundleId ?? "",
-      evidenceLevel: failedProjection?.evidenceLevel ?? "minimal",
+      run: {
+        ...(current?.run ?? {
+          id: runId,
+          taskId,
+          adapterId: task.workerAdapterId,
+          currentAttempt: 0,
+          createdAt: failedAt
+        }),
+        state: "failed",
+        updatedAt: failedAt,
+        metadata: {
+          ...current?.run.metadata,
+          workerFailure: { message, at: failedAt, component: "run-task-processor" }
+        }
+      },
+      adapterRunId: current?.adapterRunId ?? "",
+      evidenceBundleId: current?.evidenceBundleId ?? "",
+      evidenceLevel: current?.evidenceLevel ?? "minimal",
       nextAction: "escalate",
       workerSummary: `Run failed: ${message}`,
-      events: [...(failedProjection?.events ?? []), failureEvent],
+      events: [
+        ...(current?.events ?? []),
+        {
+          id: `event-${runId}-failed-${Date.now()}`,
+          runId,
+          taskId,
+          type: "run_failed",
+          occurredAt: failedAt,
+          source: "worker",
+          payload: { message }
+        }
+      ],
       updatedAt: failedAt
     });
+
+    if (await runProjectionStore.findByRunId(runId)) {
+      await runProjectionStore.update(runId, (current) =>
+        is_run_ended(current.run.state) ? undefined : failed(current)
+      );
+    } else {
+      await runProjectionStore.save(failed(undefined));
+    }
 
     getProcessMetrics().incrementCounter(ACP_METRICS.runsFailed);
 

@@ -41,20 +41,11 @@ async function persistLogOffsets(
   offsets: Partial<RunLogTailOffsets>
 ): Promise<void> {
   const updatedAt = new Date().toISOString();
-  const metadata = mergeRunLogOffsets(projection.run.metadata, {
-    ...offsets,
+  await dependencies.runProjectionStore.update(projection.run.id, (current) => ({
+    ...current,
+    run: { ...current.run, metadata: mergeRunLogOffsets(current.run.metadata, { ...offsets, updatedAt }), updatedAt },
     updatedAt
-  });
-
-  await dependencies.runProjectionStore.save({
-    ...projection,
-    run: {
-      ...projection.run,
-      metadata,
-      updatedAt
-    },
-    updatedAt
-  });
+  }));
 }
 
 export function registerRunLogsRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {

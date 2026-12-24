@@ -12,6 +12,7 @@ export * from "./risk-policy.ts";
 export * from "./autonomy-resolver.ts";
 export * from "./approval-factory.ts";
 export * from "./findings.ts";
+export * from "./human-answers.ts";
 export * from "./local-checks.ts";
 export * from "./compact-context.ts";
 export * from "./collaboration-loop.ts";
