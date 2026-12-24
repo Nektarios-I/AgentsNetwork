@@ -237,7 +237,7 @@ export async function processRunTask(
   });
   const now = new Date().toISOString();
 
-  let run = initializeRun(task, runId, existing, integrationModes);
+  const run = initializeRun(task, runId, existing, integrationModes);
 
   if (run.state === "queued") {
     run.state = transitionRunState(run.state, "submitted");

@@ -14,8 +14,8 @@ function parseRuntimeEnvironment(env) {
     throw new Error(`Invalid HTTP port "${httpPortText}". Expected a TCP port between 1 and 65535.`);
   }
 
-  let redisHost = "localhost";
-  let redisPort = 6379;
+  let redisHost;
+  let redisPort;
 
   try {
     const parsedRedisUrl = new URL(redisUrl);

@@ -45,7 +45,8 @@ async function loadCursorSdk() {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `Failed to load @cursor/sdk (${message}). Install workspace dependencies and set ACP_CURSOR_API_KEY for live mode.`
+      `Failed to load @cursor/sdk (${message}). Install workspace dependencies and set ACP_CURSOR_API_KEY for live mode.`,
+      { cause: error }
     );
   }
 }

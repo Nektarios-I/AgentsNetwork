@@ -1,7 +1,4 @@
-import {
-  normalizeOtlpBaseEndpoint,
-  normalizeOtlpMetricsEndpoint
-} from "./otel-metrics-config.ts";
+import { normalizeOtlpBaseEndpoint } from "./otel-metrics-config.ts";
 
 export interface ResolvedOtelConfiguration {
   enabled: boolean;

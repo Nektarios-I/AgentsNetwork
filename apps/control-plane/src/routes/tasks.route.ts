@@ -59,7 +59,7 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
 
     dependencies.taskRepository.save(normalized_task);
 
-    let run = createRun(normalized_task);
+    const run = createRun(normalized_task);
     run.state = "validated";
     run.updatedAt = new Date().toISOString();
     run.state = "queued";

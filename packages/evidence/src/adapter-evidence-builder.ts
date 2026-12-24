@@ -11,12 +11,12 @@ export interface AdapterEvidenceBuildInput {
   collectedAt: string;
   // Use flexible shapes for adapter results to avoid coupling test-level
   // code to the adapter-sdk package build order.
-  submissionResult: any;
-  statusResult: any;
+  submissionResult: { adapterRunId: string; externalIds?: Record<string, string | undefined> };
+  statusResult: { state: string; summary?: string };
   adapterReferences: string[];
 }
 
-function deriveEvidenceLevel(statusResult: any, referenceCount: number): EvidenceLevel {
+function deriveEvidenceLevel(statusResult: { summary?: string }, referenceCount: number): EvidenceLevel {
   return deriveAdapterEvidenceLevel(statusResult, referenceCount);
 }
 

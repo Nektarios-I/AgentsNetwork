@@ -7,7 +7,7 @@ import { getRepoRoot } from "../repo-root.ts";
 export async function registerConfigRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/config/options", async () => {
     const policiesDir = join(getRepoRoot(), "config", "policies");
-    let policies: string[] = [];
+    let policies: string[];
 
     try {
       policies = readdirSync(policiesDir)

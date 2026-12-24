@@ -165,9 +165,9 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
       }
     };
 
-    let next_state = projection.run.state;
-    let next_action = projection.nextAction;
-    let worker_summary = projection.workerSummary;
+    let next_state: typeof projection.run.state;
+    let next_action: typeof projection.nextAction;
+    let worker_summary: string;
 
     if (body.decision === "approve" || body.decision === "approve_with_constraints") {
       next_state = "approved";
@@ -185,7 +185,7 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
 
     const updated_run = {
       ...projection.run,
-      state: next_state as typeof projection.run.state,
+      state: next_state,
       waiting: undefined,
       actor: "human",
       phase: body.decision === "request_changes" ? "remediation" : "approval_decided",

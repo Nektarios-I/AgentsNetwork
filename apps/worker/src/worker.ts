@@ -14,7 +14,7 @@ import {
   adapterPollQueueName
 } from "@acp/worker-queues";
 import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
-import { createConsoleLogger, getProcessMetrics, startMetricsServer, ACP_METRICS, shutdownOpenTelemetry, withSpan, type StructuredLogger } from "@acp/observability";
+import { createConsoleLogger, getProcessMetrics, startMetricsServer, shutdownOpenTelemetry, withSpan, type StructuredLogger } from "@acp/observability";
 import { processRunTask } from "./processors/run-task.processor.ts";
 import { processReviewTask } from "./processors/review-task.processor.ts";
 import { processSyncEventsTask } from "./processors/sync-events.processor.ts";
