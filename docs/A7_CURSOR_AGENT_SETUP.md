@@ -37,7 +37,7 @@ ACP_CURSOR_WORKSPACE=C:\path\to\YourRepo
 |----------|------------|---------|
 | `ACP_CURSOR_API_KEY` | `cursor-agent` runs in **stub** mode | Launches real Cursor SDK agents |
 | `ACP_CURSOR_RUNTIME=cloud` | Uses local `cwd` workspace | Runs on Cursor cloud VM against cloned repo |
-| `ACP_CURSOR_WORKSPACE` | Uses worker process `cwd` | Pins local agent workspace root |
+| `ACP_CURSOR_WORKSPACE` | Required for local runs | Git repository the agent may change |
 | `ACP_CURSOR_AUTO_CREATE_PR` | No automatic PR | Cloud agent opens PR on completion |
 
 ## Submit a task with cursor-agent
@@ -65,4 +65,4 @@ Look for `workerOutcome.cursorMode` in run metadata.
 
 - Keys are read from `ACP_CURSOR_API_KEY` (same as SDK `CURSOR_API_KEY` convention).
 - Cloud runs require `targetRepository.owner/name` on the task (mapped to `owner/name` repo slug).
-- Local runs execute against `ACP_CURSOR_WORKSPACE` or the worker's current directory.
+- Local runs execute against `ACP_CURSOR_WORKSPACE`, which must be a Git repository. Set `ACP_TEST_COMMAND` to its test command.

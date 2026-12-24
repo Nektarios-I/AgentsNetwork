@@ -9,6 +9,7 @@ const ADAPTER_IDS = ["copilot-pr", "cursor-agent", "aider", "claude-code", "gemi
 interface RunView {
   state: string;
   next_action?: string;
+  cycle?: number;
   worker_summary?: string;
   waiting?: { kind: string; reason?: string };
   active_policy?: { id: string; source: string; digest: string };
@@ -38,13 +39,14 @@ describe("real control-plane and worker", () => {
       body: JSON.stringify(body)
     });
 
-  const submit = (adapter: string, policy: string) =>
+  const submit = (adapter: string, policy: string, metadata: Record<string, unknown> = {}) =>
     post("/tasks", {
       id: `task-parity-${adapter}-${policy}-${Date.now()}`,
-      objective: `Runtime parity check for ${adapter} with ${policy}`,
+      objective: `Runtime parity check for ${adapter} with ${policy} ${JSON.stringify(metadata)}`,
       targetRepository: { owner: "acme", name: "demo" },
       workerAdapterId: adapter,
-      policyProfile: policy
+      policyProfile: policy,
+      metadata
     });
 
   const readRun = async (runId: string) =>
@@ -85,6 +87,23 @@ describe("real control-plane and worker", () => {
     const { runId } = (await (await submit("copilot-pr", "strict-review-policy")).json()) as { runId: string };
     const run = await settle(runId);
     expect(run.state).toBe("awaiting_human");
+  }, 45_000);
+
+  it("never completes a run whose worker failed, and does not review it (C7)", async () => {
+    const { runId } = (await (
+      await submit("cursor-agent", "local-dev-policy", { workerSimulation: "fail" })
+    ).json()) as { runId: string };
+    const run = await settle(runId);
+    expect(run.state).toBe("failed");
+    expect(run.worker_summary).toContain("did not succeed");
+  }, 45_000);
+
+  it("sends failed tests back to the worker, then completes (H7, C3)", async () => {
+    const { runId } = (await (
+      await submit("cursor-agent", "local-dev-policy", { testSimulation: "fail-once" })
+    ).json()) as { runId: string };
+    const run = await settle(runId, (candidate) => candidate.state === "completed");
+    expect(run).toMatchObject({ state: "completed", cycle: 1 });
   }, 45_000);
 
   it("rejects a misspelled policy with a clear error", async () => {
