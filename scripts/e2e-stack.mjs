@@ -37,7 +37,13 @@ export function resolveE2eRedisUrl(env = process.env) {
     throw new Error("ACP_E2E_REDIS_URL is not set. Run E2E with `pnpm test:e2e`, which starts a throwaway Redis.");
   }
 
-  return redisUrl;
+  // Test files run in parallel, so each Vitest worker gets its own Redis database.
+  const url = new URL(redisUrl);
+  if (url.pathname.length <= 1 && env.VITEST_POOL_ID) {
+    url.pathname = `/${Number.parseInt(env.VITEST_POOL_ID, 10) % 16}`;
+  }
+
+  return url.toString();
 }
 
 async function ensureInfrastructure(redisUrl) {

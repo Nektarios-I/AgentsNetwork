@@ -12,7 +12,8 @@ const redis = provided ? { url: provided, source: "ACP_E2E_REDIS_URL", stop: () 
 console.log(`[e2e] Redis: ${redis.url} (${redis.source})`);
 
 const vitest = join(getProjectRoot(), "node_modules", "vitest", "vitest.mjs");
-const args = ["run", "tests/e2e", "--no-file-parallelism", ...process.argv.slice(2)];
+const filters = process.argv.slice(2);
+const args = ["run", ...(filters.length > 0 ? filters : ["tests/e2e"])];
 const child = spawn(process.execPath, [vitest, ...args], {
   cwd: getProjectRoot(),
   stdio: "inherit",
