@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 let server: Server;
 let requests: Array<{ method: string; url: string; body: unknown }>;

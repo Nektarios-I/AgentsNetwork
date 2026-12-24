@@ -60,3 +60,17 @@ describe("A10 container and deploy artifacts", () => {
     expect(script).toContain("acp/worker:latest");
   });
 });
+
+describe("exposure of a stack without a login (H13)", () => {
+  it("publishes container ports on this machine only", () => {
+    const ports = [...readRepoFile("docker-compose.yml").matchAll(/^\s+- "([\d.:]+)"$/gm)].map(([, port]) => port);
+    expect(ports.length).toBeGreaterThan(3);
+    expect(ports.filter((port) => !port!.startsWith("127.0.0.1:"))).toEqual([]);
+  });
+
+  it("creates no Ingress unless somebody turns it on", () => {
+    expect(readRepoFile("deploy/helm/acp/values.yaml")).toMatch(/ingress:\r?\n(\s+#.*\r?\n)*\s+enabled: false/);
+    expect(readRepoFile("deploy/kubernetes/kustomization.yaml")).not.toMatch(/^\s*- ingress\.yaml/m);
+    expect(readRepoFile("deploy/helm/acp/templates/NOTES.txt")).toContain("no authentication");
+  });
+});

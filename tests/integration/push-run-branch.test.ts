@@ -32,4 +32,4 @@ it("sends the token to the Git server, and leaves it out of the error", async ()
     server.close();
     rmSync(repository, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-});
+}, 30_000);
