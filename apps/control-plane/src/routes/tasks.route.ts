@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { TaskSchema, type Event, type Task, type Run } from "@acp/contracts";
-import { resolvePolicyConfig } from "@acp/config-loader";
+import { loadPolicy, PolicyConfigError, type LoadedPolicy } from "@acp/config-loader";
 import { validate_task_risk_tier } from "@acp/orchestrator";
 import { createRunTaskQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { DependencyContainer } from "../server/dependency-container.ts";
@@ -27,7 +27,18 @@ function createRun(task: Task): Run {
 export function registerTasksRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
   app.post("/tasks", async (request, reply) => {
     const task = TaskSchema.parse(request.body) as Task;
-    const policy = resolvePolicyConfig(task.policyProfile);
+    let loaded_policy: LoadedPolicy;
+    try {
+      loaded_policy = loadPolicy(task.policyProfile);
+    } catch (error) {
+      if (error instanceof PolicyConfigError) {
+        reply.code(400);
+        return { error: error.code, message: error.message };
+      }
+      throw error;
+    }
+
+    const { policy, active: active_policy } = loaded_policy;
     const risk_check = validate_task_risk_tier(task, policy);
     if (!risk_check.ok) {
       reply.code(400);
@@ -53,7 +64,7 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
     requestLogger.info("task intake received", {
       taskId: normalized_task.id,
       adapterId: normalized_task.workerAdapterId,
-      policyProfile: normalized_task.policyProfile,
+      policy: active_policy,
       risk_tier: normalized_task.risk_tier
     });
 
@@ -84,7 +95,7 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
         type: "task_validated",
         occurredAt: baseOccurredAt,
         source: "control-plane",
-        payload: { runId: run.id }
+        payload: { runId: run.id, policy: active_policy }
       },
       {
         id: `event-${run.id}-run-queued`,
@@ -112,6 +123,7 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
     await dependencies.runProjectionStore.save({
       run,
       task: normalized_task,
+      active_policy,
       adapterRunId: "",
       evidenceBundleId: "",
       evidenceLevel: "minimal",

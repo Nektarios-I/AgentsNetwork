@@ -1,8 +1,21 @@
 import { z } from "zod";
 import { CollaborationPolicySchema } from "./collaboration.schema.ts";
+import { ReviewVerdictSchema } from "./review.schema.ts";
 import { RiskPolicySchema } from "./risk.schema.ts";
 import { BudgetPolicySchema } from "./usage.schema.ts";
 export const PolicySeverityThresholdSchema = z.enum(["none", "low", "medium", "high", "critical"]);
+
+const PolicyActionSchema = z.enum([
+  "complete",
+  "remediate",
+  "retry",
+  "escalate",
+  "cancel",
+  "await_approval",
+  "await_human",
+  "collect_more_evidence",
+  "human_review"
+]);
 
 export const PolicyConfigSchema = z.object({
   id: z.string().min(1),
@@ -42,5 +55,49 @@ export const PolicyConfigSchema = z.object({
   actions: z.record(z.string(), z.string()).default({})
 });
 
+const blockOnSeveritiesDefault: z.infer<typeof PolicySeverityThresholdSchema>[] = ["high", "critical"];
+
+/**
+ * Shape of a policy YAML file. Strict on purpose: a misspelled setting must be
+ * reported, not ignored.
+ */
+export const PolicyFileSchema = z.strictObject({
+  policy: z.strictObject({
+    id: z.string().min(1),
+    description: z.string().min(1).optional()
+  }),
+  review: PolicyConfigSchema.shape.review
+    .extend({
+      minEvidenceLevel: PolicyConfigSchema.shape.review.shape.minEvidenceLevel.default("partial"),
+      autoApproveMaxSeverity: PolicySeverityThresholdSchema.default("low"),
+      blockOnSeverities: z.array(PolicySeverityThresholdSchema).default(blockOnSeveritiesDefault),
+      blockOnVerdicts: z.array(ReviewVerdictSchema).default(["reject", "insufficient_evidence", "escalate"])
+    })
+    .strict(),
+  confidence: PolicyConfigSchema.shape.confidence.unwrap().strict().optional(),
+  remediation: PolicyConfigSchema.shape.remediation.unwrap().strict().optional(),
+  validation: PolicyConfigSchema.shape.validation.unwrap().strict().optional(),
+  risk: RiskPolicySchema.strict().optional(),
+  collaboration: CollaborationPolicySchema.strict().optional(),
+  budget: BudgetPolicySchema.strict().optional(),
+  actions: z
+    .strictObject({
+      onApprove: PolicyActionSchema.optional(),
+      onRequestChanges: PolicyActionSchema.optional(),
+      onInsufficientEvidence: PolicyActionSchema.optional(),
+      onReject: PolicyActionSchema.optional(),
+      onEscalate: PolicyActionSchema.optional()
+    })
+    .default({})
+});
+
+/** The policy a run was evaluated with, recorded on the run. */
+export const ActivePolicySchema = z.object({
+  id: z.string().min(1),
+  source: z.string().min(1),
+  digest: z.string().min(1)
+});
+
+export type ActivePolicy = z.infer<typeof ActivePolicySchema>;
 export type PolicySeverityThreshold = z.infer<typeof PolicySeverityThresholdSchema>;
 export type PolicyConfig = z.infer<typeof PolicyConfigSchema>;

@@ -32,6 +32,7 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
           projection.collaboration_summary?.current_reason ??
           (projection.run.metadata?.cycle_reason as string | undefined),
         waiting: projection.run.waiting,
+        active_policy: projection.active_policy,
         next_action: projection.nextAction,
         worker_summary: projection.workerSummary,
         last_review_verdict: projection.last_review_verdict,

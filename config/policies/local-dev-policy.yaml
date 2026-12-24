@@ -26,8 +26,6 @@ remediation:
 
 validation:
   requireChecksSummary: false
-  requireChangeSummary: true
-  requireWorkerSummary: false
 
 collaboration:
   max_identical_blocking_cycles: 3

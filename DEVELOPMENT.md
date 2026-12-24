@@ -66,7 +66,8 @@ See **[apps/acp-ui/README.md](apps/acp-ui/README.md)** and **[UI_VALIDATION.md](
 | `ACP_HTTP_HOST` | `127.0.0.1` | Control-plane bind host |
 | `ACP_HTTP_PORT` | `3000` | Control-plane port |
 | `ACP_LOG_FORMAT` | `pretty` (dev) | `pretty` or `json` |
-| `ACP_CONFIG_PATH` | `config/app.config.yaml` | App config file path |
+| `ACP_CONFIG_PATH` | `config/app.config.yaml` | App config file path, relative to the project root |
+| `ACP_CONFIG_DIR` | `config` | Folder that contains `policies/`. A missing or invalid policy stops the run |
 | `ACP_E2E_HTTP_PORT` | `3099` | E2E test isolated port |
 | `ACP_UI_PORT` | `3080` | acp-ui web server port |
 | `ACP_UI_HOST` | `127.0.0.1` | acp-ui bind address |

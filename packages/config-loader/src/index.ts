@@ -1,3 +1,4 @@
+export * from "./config-directory.ts";
 export * from "./config-validator.ts";
 export * from "./env.ts";
 export * from "./integration-config.ts";

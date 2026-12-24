@@ -22,7 +22,19 @@ export const RunStateSchema = z.enum([
   "escalated"
 ]);
 
-export const RunWaitingKindSchema = z.enum(["approval", "human"]);
+/** What the orchestrator decided to do next with a run. */
+export const NextActionSchema = z.enum([
+  "complete",
+  "remediate",
+  "retry",
+  "escalate",
+  "cancel",
+  "await_approval",
+  "await_human",
+  "await_checks"
+]);
+
+export const RunWaitingKindSchema = z.enum(["approval", "human", "checks"]);
 
 export const RunWaitingSchema = z.object({
   kind: RunWaitingKindSchema,
@@ -47,6 +59,7 @@ export const RunSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).default({})
 });
 
+export type NextAction = z.infer<typeof NextActionSchema>;
 export type RunState = z.infer<typeof RunStateSchema>;
 export type RunWaitingKind = z.infer<typeof RunWaitingKindSchema>;
 export type RunWaiting = z.infer<typeof RunWaitingSchema>;

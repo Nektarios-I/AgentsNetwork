@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join } from "node:path";
+import { resolveConfigDirectory, resolveFromProjectRoot } from "./config-directory.ts";
 import { resolveRuntimeEnvironment, type ResolvedRuntimeEnvironment } from "./env.ts";
 
 export interface ResolvedStartupConfiguration {
@@ -8,17 +9,14 @@ export interface ResolvedStartupConfiguration {
   appConfigPresent: boolean;
 }
 
-export function resolveAppConfigPath(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
-  const configuredPath = env.ACP_CONFIG_PATH ?? "config/app.config.yaml";
-  return resolve(cwd, configuredPath);
+export function resolveAppConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+  const configuredPath = env.ACP_CONFIG_PATH?.trim();
+  return configuredPath ? resolveFromProjectRoot(configuredPath) : join(resolveConfigDirectory(env), "app.config.yaml");
 }
 
-export function resolveStartupConfiguration(
-  env: NodeJS.ProcessEnv = process.env,
-  cwd = process.cwd()
-): ResolvedStartupConfiguration {
+export function resolveStartupConfiguration(env: NodeJS.ProcessEnv = process.env): ResolvedStartupConfiguration {
   const runtime = resolveRuntimeEnvironment(env);
-  const appConfigPath = resolveAppConfigPath(env, cwd);
+  const appConfigPath = resolveAppConfigPath(env);
 
   return {
     runtime,
