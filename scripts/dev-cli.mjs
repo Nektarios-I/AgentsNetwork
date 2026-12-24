@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-import { buildRuntimeEnv, readActiveSession } from "./dev-session.mjs";
+import { buildRuntimeEnv, readActiveSession, sessionBaseUrl } from "./dev-session.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { format_check_in } from "./check-in-text.mjs";
 import { isTerminalRunState, TERMINAL_STATES } from "./dev-cli-terminal.mjs";
 
 export { isTerminalRunState, TERMINAL_STATES };
@@ -26,6 +27,11 @@ function printUsage() {
   node scripts/dev-cli.mjs run questions get <requestId>
   node scripts/dev-cli.mjs run questions respond <requestId> --action <value> [options]
   node scripts/dev-cli.mjs attention list
+  node scripts/dev-cli.mjs checkin [--hours <n>] [--json]
+  node scripts/dev-cli.mjs queue add --objective <text> --accept <command> [options]
+  node scripts/dev-cli.mjs queue list
+  node scripts/dev-cli.mjs queue remove <queueId>
+  node scripts/dev-cli.mjs queue deliver <runId>
   node scripts/dev-cli.mjs policy inspect <policyProfile>
   node scripts/dev-cli.mjs webhook list [options]
   node scripts/dev-cli.mjs webhook replay <deliveryId> [options]
@@ -39,6 +45,12 @@ Task submit options:
   --repo <name>            Repository name (default: dev-sandbox)
   --risk-tier <tier>       low|medium|high|critical (default: policy/medium)
   --review-simulation <mode>  Stub review mode: remediate-once
+
+Queue add options (also --adapter, --policy, --owner, --repo and --risk-tier):
+  --accept <command>       Must succeed for the work to be accepted; ACP runs it. Repeatable
+  --protect <path>         File or folder the worker must not change. Repeatable
+  --after <queueId>        Start from the result of this task, once it finished
+  --ref <commit>           Start from this commit or branch
 
 Approval decide options:
   --decision <value>       approve|reject|request_changes|cancel
@@ -83,7 +95,9 @@ function parseFlags(argv) {
     source: undefined,
     decidedBy: "human",
     respondedBy: "human",
-    json: true
+    json: true,
+    accept: [],
+    protect: []
   };
   const positionals = [];
 
@@ -200,7 +214,22 @@ function parseFlags(argv) {
       continue;
     }
 
+    if (arg === "--accept" || arg === "--protect") {
+      const value = argv[++index];
+      if (!value) {
+        throw new Error(`${arg} requires a value`);
+      }
+      flags[arg.slice(2)].push(value);
+      continue;
+    }
+
+    if (arg === "--after" || arg === "--ref" || arg === "--hours") {
+      flags[arg.slice(2)] = argv[++index];
+      continue;
+    }
+
     if (arg === "--json") {
+      flags.explicitJson = true;
       flags.json = true;
       continue;
     }
@@ -266,9 +295,9 @@ function resolveControlPlaneBaseUrl(flags) {
     return flags.baseUrl.replace(/\/$/, "");
   }
 
-  const session = readActiveSession();
-  if (session?.httpHost && session?.httpPort) {
-    return `http://${session.httpHost}:${session.httpPort}`;
+  const sessionUrl = sessionBaseUrl(readActiveSession());
+  if (sessionUrl) {
+    return sessionUrl;
   }
 
   const env = buildRuntimeEnv();
@@ -663,6 +692,54 @@ async function attentionList(flags) {
   );
 }
 
+async function checkIn(flags) {
+  const hours = flags.hours ? `?hours=${encodeURIComponent(flags.hours)}` : "";
+  const result = await apiRequest(resolveControlPlaneBaseUrl(flags), `/check-in${hours}`);
+  console.log(flags.explicitJson ? JSON.stringify(result, null, 2) : format_check_in(result));
+}
+
+async function queueCommand(subcommand, id, flags) {
+  const request = (path, options) => apiRequest(resolveControlPlaneBaseUrl(flags), path, options);
+  const requireId = (name) => {
+    if (!id) {
+      throw new Error(`queue ${subcommand} requires a ${name}`);
+    }
+    return encodeURIComponent(id);
+  };
+
+  let result;
+  if (subcommand === "add") {
+    if (flags.accept.length === 0) {
+      throw new Error("queue add requires at least one --accept <command> that decides whether the work is accepted");
+    }
+    result = await request("/queue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        objective: flags.objective,
+        acceptance_commands: flags.accept,
+        protected_paths: flags.protect.length > 0 ? flags.protect : undefined,
+        after: flags.after,
+        ref: flags.ref,
+        owner: flags.owner,
+        repo: flags.repo,
+        adapter: flags.adapter,
+        policy: flags.policy,
+        risk_tier: flags.riskTier
+      })
+    });
+  } else if (subcommand === "list") {
+    result = await request("/queue");
+  } else if (subcommand === "remove") {
+    result = await request(`/queue/${requireId("queueId")}`, { method: "DELETE" });
+  } else if (subcommand === "deliver") {
+    result = await request(`/runs/${requireId("runId")}/deliver`, { method: "POST" });
+  } else {
+    throw new Error("queue supports: add, list, remove, deliver");
+  }
+  console.log(JSON.stringify(result, null, 2));
+}
+
 async function main() {
   const { flags, positionals } = parseFlags(process.argv.slice(2));
 
@@ -681,6 +758,16 @@ async function main() {
 
     if (command === "attention" && subcommand === "list") {
       await attentionList(flags);
+      return;
+    }
+
+    if (command === "checkin") {
+      await checkIn(flags);
+      return;
+    }
+
+    if (command === "queue") {
+      await queueCommand(subcommand, rest[0], flags);
       return;
     }
 
