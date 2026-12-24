@@ -109,6 +109,8 @@ CI runs on every pull request. The end-to-end loop test uses a real Git workspac
 - Some GitHub webhook cases are incomplete.
 - Only the Cursor adapter is supported. Aider, Claude Code, Continue, Copilot and Gemini CLI are experimental.
 - The API and UI have no login. Keep them on your own machine.
+- The task queue, the pull requests it opens and the review by a fresh Cursor agent are tested with stand-ins only.
+- Agents can change files that acceptance commands run, unless you list them as protected.
 
 [docs/STABILISATION.md](docs/STABILISATION.md) lists every known defect, its status and its test.
 
