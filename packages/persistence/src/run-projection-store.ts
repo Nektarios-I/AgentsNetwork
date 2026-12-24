@@ -1,4 +1,4 @@
-import type { CollaborationSummary, EvidenceLevel, Event, Run, Task, UsageAggregate, BudgetStatus } from "@acp/contracts";
+import type { ActivePolicy, NextAction, ReviewDecision, CollaborationSummary, EvidenceLevel, Event, Run, Task, UsageAggregate, BudgetStatus } from "@acp/contracts";
 import { normalize_legacy_projection, summarize_projection } from "./legacy-projection.ts";
 
 type Redis = {
@@ -8,14 +8,7 @@ type Redis = {
   zrevrange(key: string, start: number, stop: number): Promise<string[]>;
 };
 
-export type RunProjectionNextAction =
-  | "complete"
-  | "remediate"
-  | "retry"
-  | "escalate"
-  | "cancel"
-  | "await_approval"
-  | "await_human";
+export type RunProjectionNextAction = NextAction;
 
 export interface RunProjection {
   run: Run;
@@ -26,6 +19,9 @@ export interface RunProjection {
   nextAction: RunProjectionNextAction;
   workerSummary: string;
   last_review_verdict?: string;
+  /** Kept so that a run can be re-evaluated on the same evidence without a second paid review. */
+  last_review?: { decision: ReviewDecision; evidence_hash: string };
+  active_policy?: ActivePolicy;
   collaboration_summary?: CollaborationSummary;
   usage_summary?: UsageAggregate;
   budget_status?: BudgetStatus;

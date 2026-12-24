@@ -1,13 +1,6 @@
-import type { PolicyConfig, ReviewDecision } from "@acp/contracts";
+import type { NextAction, PolicyConfig, ReviewDecision } from "@acp/contracts";
 
-export type NextAction =
-  | "complete"
-  | "remediate"
-  | "retry"
-  | "escalate"
-  | "cancel"
-  | "await_approval"
-  | "await_human";
+export type { NextAction };
 
 const POLICY_ACTION_MAP: Record<string, NextAction> = {
   complete: "complete",

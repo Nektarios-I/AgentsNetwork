@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { runRepoScript, tryParseJson } from "../cli-runner.ts";
 import { appendRecentRun, readRecentRuns, clearRecentRuns } from "../recent-runs.ts";
-import { TERMINAL_RUN_STATES } from "../constants.ts";
+import { DEFAULT_ADAPTER, DEFAULT_POLICY, TERMINAL_RUN_STATES } from "../constants.ts";
 import { cliFailure } from "./helpers.ts";
 
 interface TaskSubmitBody {
@@ -42,9 +42,9 @@ export async function registerTaskRoutes(app: FastifyInstance): Promise<void> {
       "--objective",
       objective,
       "--adapter",
-      body.adapter ?? "copilot-pr",
+      body.adapter ?? DEFAULT_ADAPTER,
       "--policy",
-      body.policy ?? "default-review-policy",
+      body.policy ?? DEFAULT_POLICY,
       "--owner",
       body.owner ?? "local",
       "--repo",
@@ -88,8 +88,8 @@ export async function registerTaskRoutes(app: FastifyInstance): Promise<void> {
         runId,
         taskId,
         objective,
-        adapter: body.adapter ?? "copilot-pr",
-        policy: body.policy ?? "default-review-policy",
+        adapter: body.adapter ?? DEFAULT_ADAPTER,
+        policy: body.policy ?? DEFAULT_POLICY,
         submittedAt: new Date().toISOString()
       });
     }

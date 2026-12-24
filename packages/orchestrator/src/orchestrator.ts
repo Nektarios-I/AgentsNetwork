@@ -9,7 +9,7 @@ import type {
 import { createTaskPlan } from "./task-planner.ts";
 import { evaluateReviewGate } from "./review-gate.ts";
 import { evaluateGitHubCheckGate } from "./github-check-gate.ts";
-import { resolveNextAction } from "./next-action-resolver.ts";
+import { resolveNextAction, type NextAction } from "./next-action-resolver.ts";
 import { resolveActionWithRemediationPolicy } from "./remediation-policy.ts";
 import { apply_risk_autonomy } from "./autonomy-resolver.ts";
 import { remediation_cycle_limit_for_tier, resolve_task_risk_tier } from "./risk-policy.ts";
@@ -34,6 +34,18 @@ export interface OrchestratorDecision {
   blocking_fingerprint: string;
 }
 
+/** GitHub checks only gate completion. Requested changes go to the worker straight away. */
+function resolveGatedAction(
+  action: NextAction,
+  checks: ReturnType<typeof evaluateGitHubCheckGate>
+): NextAction {
+  if (action !== "complete" || checks.allowed) {
+    return action;
+  }
+
+  return checks.pending ? "await_checks" : "escalate";
+}
+
 export function orchestrateRun(
   task: Task,
   run: Run,
@@ -45,8 +57,10 @@ export function orchestrateRun(
   const taskPlan = createTaskPlan(task);
   const reviewGate = evaluateReviewGate(evidenceBundle, reviewDecision, policy);
   const githubCheckGate = evaluateGitHubCheckGate(run, policy);
-  const gatesAllowApproval = reviewGate.allowed && githubCheckGate.allowed;
-  const rawNextAction = gatesAllowApproval ? resolveNextAction(reviewDecision, policy) : "escalate";
+  const rawNextAction = resolveGatedAction(
+    reviewGate.allowed ? resolveNextAction(reviewDecision, policy) : "escalate",
+    githubCheckGate
+  );
 
   const risk_tier = resolve_task_risk_tier(task, policy);
   const tier_cycle_limit = remediation_cycle_limit_for_tier(risk_tier, policy);
@@ -86,7 +100,9 @@ export function orchestrateRun(
     risk_tier: autonomy.risk_tier,
     autonomy_reason: progress.non_progress
       ? `Non-progress detected: identical blocking fingerprint repeated ${progress.identical_blocking_streak} times.`
-      : autonomy.reason,
+      : (!reviewGate.allowed ? reviewGate.reason : undefined) ??
+        (rawNextAction === "await_checks" || rawNextAction === "escalate" ? githubCheckGate.reason : undefined) ??
+        autonomy.reason,
     findings,
     non_progress: progress.non_progress,
     identical_blocking_streak: progress.identical_blocking_streak,

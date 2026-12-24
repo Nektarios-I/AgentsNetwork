@@ -124,7 +124,7 @@ describe("API routes", () => {
       "--adapter",
       "copilot-pr",
       "--policy",
-      "default-review-policy",
+      "local-dev-policy",
       "--owner",
       "local",
       "--repo",

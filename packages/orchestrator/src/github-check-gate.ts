@@ -1,5 +1,11 @@
 import type { PolicyConfig, Run } from "@acp/contracts";
+import type { NextAction } from "./next-action-resolver.ts";
 import type { ReviewGateResult } from "./review-gate.ts";
+
+export interface GitHubCheckGateResult extends ReviewGateResult {
+  /** Checks can still arrive, so the run should wait rather than ask a human. */
+  pending?: boolean;
+}
 
 const failingConclusions = new Set(["failure", "cancelled", "timed_out", "action_required"]);
 
@@ -93,7 +99,7 @@ function summarizeGitHubCheckRuns(checks: GitHubCheckRunSnapshot[]): GitHubCheck
   };
 }
 
-export function evaluateGitHubCheckGate(run: Run, policy: PolicyConfig): ReviewGateResult {
+export function evaluateGitHubCheckGate(run: Run, policy: PolicyConfig): GitHubCheckGateResult {
   const validation = policy.validation;
   if (!validation?.requireChecksSummary && !validation?.blockOnFailedGitHubChecks) {
     return { allowed: true };
@@ -107,6 +113,7 @@ export function evaluateGitHubCheckGate(run: Run, policy: PolicyConfig): ReviewG
     if (validation?.requireChecksSummary) {
       return {
         allowed: false,
+        pending: true,
         reason:
           requiredChecks.length > 0
             ? `Policy requires GitHub checks (${requiredChecks.join(", ")}) but none are recorded on the run.`
@@ -121,6 +128,7 @@ export function evaluateGitHubCheckGate(run: Run, policy: PolicyConfig): ReviewG
     const pending = summary.pendingChecks?.join(", ") ?? "unknown";
     return {
       allowed: false,
+      pending: true,
       reason: `GitHub checks still pending (${summary.pending ?? 0} of ${summary.total ?? checks.length}): ${pending}.`
     };
   }
@@ -145,4 +153,9 @@ export function evaluateGitHubCheckGate(run: Run, policy: PolicyConfig): ReviewG
   }
 
   return { allowed: true };
+}
+
+/** True when a run that waits for checks now has its final results. */
+export function should_reevaluate_checks(next_action: NextAction, run: Run, policy: PolicyConfig): boolean {
+  return next_action === "await_checks" && !evaluateGitHubCheckGate(run, policy).pending;
 }

@@ -1,20 +1,13 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getRepoRoot } from "./repo-root.ts";
+import { listPolicyProfiles, resolveConfigDirectory } from "@acp/config-loader";
 
-const POLICIES_DIR = join(getRepoRoot(), "config", "policies");
+const POLICIES_DIR = join(resolveConfigDirectory(), "policies");
 const POLICY_NAME_PATTERN = /^[a-z0-9-]+$/;
 
+/** Only policies a task can use; other YAML files in the folder are not listed. */
 export function listPolicyNames(): string[] {
-  if (!existsSync(POLICIES_DIR)) {
-    return [];
-  }
-
-  return readdirSync(POLICIES_DIR)
-    .filter((name) => name.endsWith(".yaml"))
-    .map((name) => name.replace(/\.yaml$/, ""))
-    .filter((name) => POLICY_NAME_PATTERN.test(name))
-    .sort();
+  return listPolicyProfiles();
 }
 
 export function readPolicyYaml(name: string): { ok: true; name: string; content: string } | { ok: false; error: string } {

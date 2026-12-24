@@ -31,8 +31,8 @@ function printUsage() {
   node scripts/dev-cli.mjs webhook replay <deliveryId> [options]
 
 Task submit options:
-  --adapter, -a <id>       Worker adapter id (default: copilot-pr)
-  --policy, -p <profile>   Policy profile (default: default-review-policy)
+  --adapter, -a <id>       Worker adapter id (default: cursor-agent)
+  --policy, -p <profile>   Policy profile (default: local-dev-policy)
   --objective, -o <text>   Task objective (default: Dev CLI task)
   --name, -n <taskId>      Task id (default: task-<timestamp>)
   --owner <name>           Repository owner (default: local)
@@ -75,8 +75,8 @@ Shared options:
 
 function parseFlags(argv) {
   const flags = {
-    adapter: "copilot-pr",
-    policy: "default-review-policy",
+    adapter: "cursor-agent",
+    policy: "local-dev-policy",
     objective: "Dev CLI task",
     owner: process.env.ACP_GITHUB_DEFAULT_OWNER?.trim() || "local",
     repo: process.env.ACP_GITHUB_DEFAULT_REPO?.trim() || "dev-sandbox",

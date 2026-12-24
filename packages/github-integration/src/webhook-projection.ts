@@ -1,4 +1,4 @@
-import type { Event, EvidenceLevel, Run } from "@acp/contracts";
+import type { Event, EvidenceLevel, NextAction, Run } from "@acp/contracts";
 import {
   mergeGitHubCheckRunIntoMetadata,
   readCheckSuiteCheckRuns
@@ -10,14 +10,7 @@ export interface WebhookRunProjection {
   adapterRunId: string;
   evidenceBundleId: string;
   evidenceLevel: EvidenceLevel;
-  nextAction:
-    | "complete"
-    | "remediate"
-    | "retry"
-    | "escalate"
-    | "cancel"
-    | "await_approval"
-    | "await_human";
+  nextAction: NextAction;
   workerSummary: string;
   events: Event[];
   updatedAt: string;

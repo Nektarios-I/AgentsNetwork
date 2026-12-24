@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  NextAction,
   BudgetPolicy,
   BudgetStatus,
   PolicyConfig,
@@ -159,17 +160,10 @@ export function evaluate_budget(input: {
 }
 
 export function apply_budget_action(
-  next_action:
-    | "complete"
-    | "remediate"
-    | "retry"
-    | "escalate"
-    | "cancel"
-    | "await_approval"
-    | "await_human",
+  next_action: NextAction,
   status: BudgetStatus,
   policy: BudgetPolicy
-): typeof next_action {
+): NextAction {
   if (status.state !== "exhausted") {
     return next_action;
   }

@@ -7,6 +7,7 @@ export interface NormalizedGitHubWebhookEvent {
     name: string;
   };
   runId?: string;
+  pullRequestNumbers: number[];
   payload: Record<string, unknown>;
 }
 
@@ -28,7 +29,8 @@ function readRepository(payload: Record<string, unknown>): NormalizedGitHubWebho
 
 function readRunId(payload: Record<string, unknown>): string | undefined {
   const issue = payload.issue as Record<string, unknown> | undefined;
-  const body = issue?.body;
+  const pullRequest = payload.pull_request as Record<string, unknown> | undefined;
+  const body = issue?.body ?? pullRequest?.body;
 
   if (typeof body !== "string") {
     return undefined;
@@ -36,6 +38,23 @@ function readRunId(payload: Record<string, unknown>): string | undefined {
 
   const match = body.match(/Run ID:\s*(run-[A-Za-z0-9-]+)/i);
   return match?.[1];
+}
+
+/** Check events have no body to search; they only name the pull requests they ran for. */
+function readPullRequestNumbers(payload: Record<string, unknown>): number[] {
+  const sources = [payload.check_run, payload.check_suite] as Array<Record<string, unknown> | undefined>;
+  const listed = sources.flatMap((source) => (Array.isArray(source?.pull_requests) ? source.pull_requests : []));
+  const direct = payload.pull_request as { number?: unknown } | undefined;
+
+  return [direct, ...(listed as Array<{ number?: unknown }>)]
+    .map((entry) => entry?.number)
+    .filter((number): number is number => typeof number === "number");
+}
+
+/** Read "https://github.com/owner/repo/pull/12" from adapter references. */
+export function parsePullRequestUrl(value: string): { owner: string; repo: string; number: number } | undefined {
+  const match = value.match(/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/i);
+  return match ? { owner: match[1], repo: match[2], number: Number.parseInt(match[3], 10) } : undefined;
 }
 
 export function normalizeGitHubWebhookEvent(
@@ -51,6 +70,7 @@ export function normalizeGitHubWebhookEvent(
     action,
     repository: readRepository(payload),
     runId: readRunId(payload),
+    pullRequestNumbers: readPullRequestNumbers(payload),
     payload
   };
 }

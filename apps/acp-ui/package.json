@@ -10,6 +10,7 @@
     "test": "pnpm --dir ../.. exec vitest run apps/acp-ui/tests"
   },
   "dependencies": {
+    "@acp/config-loader": "workspace:*",
     "@fastify/static": "^7.0.4",
     "fastify": "^4.28.0"
   },

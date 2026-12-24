@@ -12,7 +12,7 @@ import type {
   Task,
   UsageAggregate
 } from "@acp/contracts";
-import { resolveIntegrationConfiguration, resolvePolicyConfig } from "@acp/config-loader";
+import { loadPolicy, resolveIntegrationConfiguration } from "@acp/config-loader";
 import { buildAdapterEvidenceBundle } from "@acp/evidence";
 import {
   apply_budget_action,
@@ -35,8 +35,10 @@ import {
   update_collaboration_summary,
   type NextAction
 } from "@acp/orchestrator";
+import { parsePullRequestUrl } from "@acp/github-integration";
 import {
   ApprovalStore,
+  GitHubPullRequestIndex,
   HumanRequestStore,
   UsageStore,
   type RunProjection,
@@ -64,6 +66,8 @@ function projectRunState(nextAction: NextAction): Run["state"] {
       return "awaiting_approval";
     case "await_human":
       return "awaiting_human";
+    case "await_checks":
+      return "waiting_for_external_event";
     case "escalate":
     default:
       return "escalated";
@@ -84,6 +88,8 @@ function projectEventType(nextAction: NextAction): Event["type"] {
       return "approval_requested";
     case "await_human":
       return "human_input_requested";
+    case "await_checks":
+      return "run_waiting_for_external_event";
     case "escalate":
     default:
       return "run_escalated";
@@ -143,11 +149,8 @@ async function executeAdapterCycle(
   status: AdapterStatusResult;
   references: string[];
 }> {
-  const adapterPollCompleted = Boolean(
-    (existing?.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt
-  );
-
-  if (existing?.adapterRunId && (existing.run.currentAttempt > 0 || adapterPollCompleted)) {
+  // Work that was already submitted is never submitted again.
+  if (existing?.adapterRunId) {
     const adapterRunId = existing.adapterRunId;
     return {
       submission: {
@@ -212,6 +215,11 @@ export async function processRunTask(
     return { runId, status: "waiting_for_human", decision: existing.nextAction };
   }
 
+  // Before any work is submitted: a missing or invalid policy must stop the run.
+  const { policy, active: active_policy } = loadPolicy(task.policyProfile);
+  log.info("policy active", { ...active_policy });
+  const is_check_reevaluation = existing?.nextAction === "await_checks";
+
   const integrationModes = {
     github: integration.github.mode,
     perplexity: integration.perplexity.mode,
@@ -241,7 +249,7 @@ export async function processRunTask(
 
   if (run.state === "queued") {
     run.state = transitionRunState(run.state, "submitted");
-  } else if (run.state === "remediation_requested" || run.state === "running" || run.state === "collecting_evidence") {
+  } else if (run.state === "remediation_requested" || run.state === "running" || run.state === "collecting_evidence" || is_check_reevaluation) {
     run.state = "running";
   }
 
@@ -254,6 +262,7 @@ export async function processRunTask(
       adapterRunId: "",
       evidenceBundleId: "",
       evidenceLevel: "minimal",
+      active_policy,
       nextAction: "retry",
       workerSummary: "Run accepted by worker.",
       events: [],
@@ -282,9 +291,18 @@ export async function processRunTask(
     issueUrl: adapterSubmissionResult.externalIds?.github_issue_url
   });
 
+  const pull_request_index = new GitHubPullRequestIndex(redis);
+  for (const reference of adapterReferences) {
+    const pull_request = parsePullRequestUrl(reference);
+    if (pull_request) {
+      await pull_request_index.link(pull_request, runId);
+    }
+  }
+
   const isRerunAfterPoll = Boolean(
     existing?.adapterRunId &&
-      (existing.run.currentAttempt > 0 ||
+      (is_check_reevaluation ||
+        existing.run.currentAttempt > 0 ||
         (existing.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt)
   );
 
@@ -332,6 +350,8 @@ export async function processRunTask(
     const projectionBeforeDefer = await runProjectionStore.findByRunId(runId);
     await runProjectionStore.save({
       run: waitingRun,
+      task,
+      active_policy,
       adapterRunId: adapterSubmissionResult.adapterRunId,
       evidenceBundleId: "",
       evidenceLevel: "minimal",
@@ -403,7 +423,6 @@ export async function processRunTask(
     }
   };
 
-  const policy = resolvePolicyConfig(task.policyProfile);
   const collaboration_policy = resolve_collaboration_policy(policy);
   const approval_budget_cap =
     typeof (existing?.run.metadata?.approval_constraints as { budget_cap?: number } | undefined)
@@ -479,6 +498,7 @@ export async function processRunTask(
           }
         },
         task,
+        active_policy,
         adapterRunId: "",
         evidenceBundleId: evidenceBundle.id,
         evidenceLevel: evidenceBundle.level,
@@ -574,6 +594,9 @@ export async function processRunTask(
     log.info("skipping reviewer due to budget exhaustion", {
       active_limit: pre_review_budget.active_limit
     });
+  } else if (is_check_reevaluation && existing?.last_review?.evidence_hash === evidence_hash) {
+    reviewDecision = existing.last_review.decision;
+    log.info("reusing the stored review; only the GitHub checks changed");
   } else if (collaboration_policy.skip_reviewer_on_local_failures && !local_check.passed) {
     skipped_reviewer = true;
     reviewDecision = {
@@ -806,6 +829,10 @@ export async function processRunTask(
     attention_ref = human_request.id;
   }
 
+  if (decision.nextAction === "await_checks") {
+    waiting = { kind: "checks", ref_id: "github-checks", reason: decision.autonomy_reason };
+  }
+
   const projectedRun: Run = {
     ...run,
     state: projectedState,
@@ -819,7 +846,9 @@ export async function processRunTask(
             ? "remediation"
             : decision.nextAction === "complete"
               ? "completed"
-              : "orchestration",
+              : decision.nextAction === "await_checks"
+                ? "awaiting_checks"
+                : "orchestration",
     actor:
       decision.nextAction === "await_approval" || decision.nextAction === "await_human"
         ? "human"
@@ -1001,6 +1030,8 @@ export async function processRunTask(
     nextAction: decision.nextAction,
     workerSummary,
     last_review_verdict: reviewDecision.verdict,
+    last_review: { decision: reviewDecision, evidence_hash },
+    active_policy,
     collaboration_summary,
     usage_summary,
     budget_status,

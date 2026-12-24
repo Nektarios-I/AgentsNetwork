@@ -2,6 +2,8 @@ import type { Job } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import { applyCursorWebhookToProjection, type NormalizedCursorWebhookEvent } from "@acp/adapter-cursor-agent";
 import { applyGitHubWebhookToProjection } from "@acp/github-integration";
+import { loadPolicy } from "@acp/config-loader";
+import { should_reevaluate_checks } from "@acp/orchestrator";
 import type { AdapterRunRecordStore, RunProjectionStore } from "@acp/persistence";
 import type { SyncEventsJobData, RunTaskJobData } from "@acp/worker-queues";
 import { createRunTaskQueue } from "@acp/worker-queues";
@@ -85,13 +87,14 @@ export async function processSyncEventsTask(
     return { runId, source, status: "ignored_unknown_source", eventType };
   }
 
-  const { projection: updated } = applyGitHubWebhookToProjection({
+  const { projection: applied } = applyGitHubWebhookToProjection({
     projection,
     eventType,
     action,
     payload
   });
 
+  const updated = { ...projection, ...applied };
   await runProjectionStore.save(updated);
 
   const pullRequestNumber = (updated.run.metadata as { githubPullRequest?: { number?: number } }).githubPullRequest?.number;
@@ -100,6 +103,16 @@ export async function processSyncEventsTask(
       adapterRunId: projection.adapterRunId,
       prNumber: pullRequestNumber
     });
+  }
+
+  const task = updated.task;
+  if (task && should_reevaluate_checks(updated.nextAction, updated.run, loadPolicy(task.policyProfile).policy)) {
+    await createRunTaskQueue(redis).add(
+      "run-task",
+      { runId, taskId: task.id, task } satisfies RunTaskJobData,
+      { jobId: `run-task-${runId}-checks-${job.data.deliveryId ?? job.id}` }
+    );
+    log.info("github checks are final; run queued for evaluation", { runId });
   }
 
   log.info("github webhook applied to run projection", {

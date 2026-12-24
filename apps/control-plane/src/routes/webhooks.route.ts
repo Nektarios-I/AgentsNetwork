@@ -1,12 +1,47 @@
 import type { FastifyInstance } from "fastify";
 import { resolveIntegrationConfiguration } from "@acp/config-loader";
-import { normalizeGitHubWebhookEvent, verifyWebhookSignature } from "@acp/github-integration";
+import {
+  normalizeGitHubWebhookEvent,
+  verifyWebhookSignature,
+  type NormalizedGitHubWebhookEvent
+} from "@acp/github-integration";
 import { normalizeCursorWebhookEvent, resolveCursorDeliveryId } from "@acp/adapter-cursor-agent";
 import { createSyncEventsQueue } from "@acp/worker-queues";
 import { ACP_METRICS } from "@acp/observability";
-import type { StoredWebhookDelivery } from "@acp/persistence";
+import { GitHubPullRequestIndex, type StoredWebhookDelivery } from "@acp/persistence";
 import type { Task } from "@acp/contracts";
 import type { DependencyContainer } from "../server/dependency-container.ts";
+
+async function resolveGitHubRunId(
+  dependencies: DependencyContainer,
+  event: NormalizedGitHubWebhookEvent
+): Promise<string | undefined> {
+  const { repository, runId, pullRequestNumbers } = event;
+  if (!repository) {
+    return runId;
+  }
+
+  const index = new GitHubPullRequestIndex(dependencies.redis);
+  const pullRequests = pullRequestNumbers.map((number) => ({
+    owner: repository.owner,
+    repo: repository.name,
+    number
+  }));
+
+  if (runId) {
+    await Promise.all(pullRequests.map((pullRequest) => index.link(pullRequest, runId)));
+    return runId;
+  }
+
+  for (const pullRequest of pullRequests) {
+    const linked = await index.findRunId(pullRequest);
+    if (linked) {
+      return linked;
+    }
+  }
+
+  return undefined;
+}
 
 async function enqueueGitHubWebhook(
   dependencies: DependencyContainer,
@@ -205,7 +240,7 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
     }
 
     const normalized = normalizeGitHubWebhookEvent(eventType, payloadObject, deliveryId);
-    const runId = normalized.runId ?? `webhook-${deliveryId ?? Date.now()}`;
+    const runId = (await resolveGitHubRunId(dependencies, normalized)) ?? `webhook-${deliveryId ?? Date.now()}`;
 
     if (deliveryId) {
       const record = await dependencies.webhookDeliveryStore.recordIfNew({
