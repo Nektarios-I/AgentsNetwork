@@ -220,6 +220,36 @@ describe("API routes", () => {
     expect(mockRunRepoScript).toHaveBeenCalledWith("scripts/ui-redis-start.mjs", [], expect.any(Object));
   });
 
+  it("POST /api/stack/redis-start accepts JSON empty-object body", async () => {
+    mockRunRepoScript.mockResolvedValue(
+      cliOk('{"ok":true,"message":"Redis reachable"}', "node scripts/ui-redis-start.mjs")
+    );
+    mockCheckRedisReachable.mockResolvedValue(true);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/stack/redis-start",
+      headers: { "content-type": "application/json" },
+      payload: {}
+    });
+    const body = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(body.ok).toBe(true);
+  });
+
+  it("POST /api/stack/redis-start rejects empty body with JSON content-type", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/stack/redis-start",
+      headers: { "content-type": "application/json" },
+      payload: ""
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().code).toBe("FST_ERR_CTP_EMPTY_JSON_BODY");
+  });
+
   it("POST /api/runs/clear clears recent runs", async () => {
     const response = await app.inject({ method: "POST", url: "/api/runs/clear" });
     const body = response.json();

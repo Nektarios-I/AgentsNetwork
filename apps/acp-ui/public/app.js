@@ -6,9 +6,30 @@
   }
 
   async function apiFetch(path, options = {}) {
+    const method = String(options.method || "GET").toUpperCase();
+    const headers = { ...(options.headers || {}) };
+    let requestBody = options.body;
+
+    // Fastify returns 400 FST_ERR_CTP_EMPTY_JSON_BODY when Content-Type is
+    // application/json but the body is empty. POSTs from Stack buttons often
+    // have no payload, so send {} and only set JSON content-type when a body exists.
+    if (
+      requestBody === undefined &&
+      (method === "POST" || method === "PUT" || method === "PATCH")
+    ) {
+      requestBody = "{}";
+    }
+
+    if (requestBody !== undefined && requestBody !== null) {
+      if (!headers["Content-Type"] && !headers["content-type"]) {
+        headers["Content-Type"] = "application/json";
+      }
+    }
+
     const response = await fetch(path, {
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-      ...options
+      ...options,
+      headers,
+      body: requestBody
     });
 
     let body;
