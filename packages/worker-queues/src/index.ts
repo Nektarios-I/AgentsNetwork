@@ -47,7 +47,11 @@ export interface AdapterPollJobData {
   pollAttempt: number;
 }
 
+/** BullMQ takes any other object for settings and then connects to the default Redis of this machine. */
 function asConnection(connection: RedisClient): ConnectionOptions {
+  if (typeof (connection as { duplicate?: unknown }).duplicate !== "function") {
+    throw new Error("A queue needs a real Redis connection.");
+  }
   return connection as unknown as ConnectionOptions;
 }
 
