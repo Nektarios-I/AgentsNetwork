@@ -1,4 +1,4 @@
-import type { Event, Run } from "@acp/contracts";
+import type { Event, Run, RunState } from "@acp/contracts";
 import type { RunProjection } from "@acp/persistence";
 import { mapCursorWebhookStatusToAdapterState, type NormalizedCursorWebhookEvent } from "./cursor-webhook-events.ts";
 
@@ -7,6 +7,9 @@ export interface CursorWebhookProjectionResult {
   event: Event;
   shouldResumeRunTask: boolean;
 }
+
+/** In every other state the run does not wait for Cursor, so a late event only gets recorded. */
+const WAITING_FOR_CURSOR: ReadonlySet<RunState> = new Set(["queued", "submitted", "running", "waiting_for_external_event"]);
 
 export function applyCursorWebhookToProjection(
   projection: RunProjection,
@@ -31,6 +34,14 @@ export function applyCursorWebhookToProjection(
       pullRequestUrl: webhook.pullRequestUrl
     }
   };
+
+  if (!WAITING_FOR_CURSOR.has(projection.run.state) || projection.nextAction === "await_checks") {
+    return {
+      projection: { ...projection, events: [...projection.events, cursorEvent], updatedAt: occurredAt },
+      event: cursorEvent,
+      shouldResumeRunTask: false
+    };
+  }
 
   const runPatch: Partial<Run> = {
     updatedAt: occurredAt,
