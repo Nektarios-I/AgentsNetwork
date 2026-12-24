@@ -105,6 +105,30 @@ function simulateChange(task: Task, attempt: number): CollectedChange {
   };
 }
 
+/** The commands are the user's, but they may run files that the worker could weaken. */
+function check_protected_paths(task: Task, changed_files: string[]): CheckResult[] {
+  if (!task.protected_paths?.length) {
+    return [];
+  }
+
+  // Without case, because some file systems ignore it.
+  const clean = (path: string): string => path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
+  const protected_paths = task.protected_paths.map(clean);
+  const touched = changed_files.filter((file) =>
+    protected_paths.some((path) => clean(file) === path || clean(file).startsWith(`${path}/`))
+  );
+  return [
+    {
+      name: "protected files",
+      command: "(ACP: protected files are unchanged)",
+      status: touched.length > 0 ? "failed" : "passed",
+      duration_ms: 0,
+      output: touched.length > 0 ? `These protected files must not change. Restore them: ${touched.join(", ")}` : "",
+      truncated: false
+    }
+  ];
+}
+
 async function collectChange(
   workspace: RunWorkspace,
   baseline: WorkspaceBaseline | undefined,
@@ -127,16 +151,18 @@ async function collectChange(
 
   // The diff comes first, because running tests can create files.
   const change = await collectWorkspaceDiff(baseline.root, baseline.snapshot);
-  const checks: CheckResult[] = integration.checks.command
-    ? [
-        await runCheckCommand({
-          command: integration.checks.command,
-          cwd: baseline.root,
-          timeout_ms: integration.checks.timeoutMs,
-          signal
-        })
-      ]
-    : [];
+  const checks: CheckResult[] = check_protected_paths(task, change.changed_files);
+  const commands = [
+    ...(integration.checks.command ? [{ name: "tests", command: integration.checks.command }] : []),
+    ...(task.acceptance_commands ?? []).map((command, index) => ({ name: `acceptance ${index + 1}`, command }))
+  ];
+  for (const { name, command } of commands) {
+    if (!signal?.aborted) {
+      checks.push(
+        await runCheckCommand({ name, command, cwd: baseline.root, timeout_ms: integration.checks.timeoutMs, signal })
+      );
+    }
+  }
 
   return {
     collection: "workspace",
