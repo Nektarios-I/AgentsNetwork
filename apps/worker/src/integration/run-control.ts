@@ -46,14 +46,14 @@ export function watch_run_end(
 }
 
 /** Asks the provider to stop, and records on the run whether it did. */
-export async function stop_cancelled_worker(
+export async function stop_worker(
   store: RunProjectionStore,
   adapter: AgentAdapter,
   run_id: string,
   options: { again?: boolean } = {}
 ): Promise<void> {
   const projection = await store.findByRunId(run_id);
-  if (projection?.run.state !== "cancelled" || !projection.adapterRunId) {
+  if (!projection?.adapterRunId || !is_run_ended(projection.run.state)) {
     return;
   }
   if (projection.cancellation?.worker_stopped !== undefined && !options.again) {
@@ -73,4 +73,32 @@ export async function stop_cancelled_worker(
       message: result.message
     }
   }));
+}
+
+/** Undefined when the run had already ended. */
+export async function fail_run(store: RunProjectionStore, run_id: string, message: string): Promise<RunProjection | undefined> {
+  const now = new Date().toISOString();
+  return store.update(run_id, (current) =>
+    is_run_ended(current.run.state)
+      ? undefined
+      : {
+          ...current,
+          run: { ...current.run, state: "failed", phase: "failed", updatedAt: now },
+          nextAction: "escalate",
+          workerSummary: message,
+          events: [
+            ...current.events,
+            {
+              id: `event-${run_id}-failed-${Date.now()}`,
+              runId: run_id,
+              taskId: current.run.taskId,
+              type: "run_failed",
+              occurredAt: now,
+              source: "worker",
+              payload: { message }
+            }
+          ],
+          updatedAt: now
+        }
+  );
 }

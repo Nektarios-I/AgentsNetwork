@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import type { ConnectionOptions } from "bullmq";
+import type { ConnectionOptions, QueueOptions } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { Task } from "@acp/contracts";
 
@@ -51,29 +51,45 @@ function asConnection(connection: RedisClient): ConnectionOptions {
   return connection as unknown as ConnectionOptions;
 }
 
+/**
+ * Retries are safe, because every processor checks and saves the run's state before it
+ * does something that must not happen twice.
+ */
+function queueOptions(connection: RedisClient): QueueOptions {
+  return {
+    connection: asConnection(connection),
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 20_000 },
+      removeOnComplete: { count: 1_000 },
+      removeOnFail: { count: 1_000 }
+    }
+  };
+}
+
 export function createRunTaskQueue(connection: RedisClient): Queue<RunTaskJobData> {
-  return new Queue<RunTaskJobData>("run-task", { connection: asConnection(connection) });
+  return new Queue<RunTaskJobData>("run-task", queueOptions(connection));
 }
 
 export function createReviewTaskQueue(connection: RedisClient): Queue<ReviewTaskJobData> {
-  return new Queue<ReviewTaskJobData>("review-task", { connection: asConnection(connection) });
+  return new Queue<ReviewTaskJobData>("review-task", queueOptions(connection));
 }
 
 export function createSyncEventsQueue(connection: RedisClient): Queue<SyncEventsJobData> {
-  return new Queue<SyncEventsJobData>("sync-events", { connection: asConnection(connection) });
+  return new Queue<SyncEventsJobData>("sync-events", queueOptions(connection));
 }
 
 export function createRemediationQueue(connection: RedisClient): Queue<RemediationJobData> {
-  return new Queue<RemediationJobData>("remediation", { connection: asConnection(connection) });
+  return new Queue<RemediationJobData>("remediation", queueOptions(connection));
 }
 
 export function createAdapterPollQueue(connection: RedisClient): Queue<AdapterPollJobData> {
-  return new Queue<AdapterPollJobData>("adapter-poll", { connection: asConnection(connection) });
+  return new Queue<AdapterPollJobData>("adapter-poll", queueOptions(connection));
 }
 
 /** Asks the worker process to stop the provider's work for a cancelled run. */
 export function createCancelRunQueue(connection: RedisClient): Queue<CancelRunJobData> {
-  return new Queue<CancelRunJobData>("cancel-run", { connection: asConnection(connection) });
+  return new Queue<CancelRunJobData>("cancel-run", queueOptions(connection));
 }
 
 export const runTaskQueueName = "run-task";

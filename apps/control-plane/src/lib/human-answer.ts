@@ -18,7 +18,8 @@ export function apply_human_answer(current: RunProjection, answer: HumanAnswer, 
       phase: answer.effect === "revise" ? "remediation" : "resumed",
       actor: "human",
       updatedAt: now,
-      metadata: { ...current.run.metadata, cycles_counted_from: current.run.currentAttempt }
+      // The time limit starts again: it does not count the time spent waiting.
+      metadata: { ...current.run.metadata, cycles_counted_from: current.run.currentAttempt, deadline_at: undefined }
     },
     nextAction: answer.effect === "revise" ? "remediate" : "retry",
     collaboration_summary: current.collaboration_summary && {

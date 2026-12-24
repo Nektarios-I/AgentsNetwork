@@ -10,6 +10,7 @@ import { resolveIntegrationConfiguration } from "@acp/config-loader";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { isTerminalAdapterStatus } from "../integration/async-adapter.ts";
 import { RunEndedError, advance_run } from "../integration/run-control.ts";
+import { settle_worker_call, type WorkerCall } from "../integration/spend-guard.ts";
 
 /** In every other state the run does not wait for its worker, so a late poll must not touch it. */
 const POLLED_STATES: ReadonlySet<RunState> = new Set(["waiting_for_external_event", "running", "collecting_evidence"]);
@@ -149,6 +150,7 @@ async function pollAdapter(
 
     getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollCompleted);
     if (!succeeded) {
+      await settle_worker_call(redis, projection.run.metadata.worker_call as WorkerCall | undefined, status.usage);
       log.warn("worker did not succeed; run failed", { adapterState: status.state });
       getProcessMetrics().incrementCounter(ACP_METRICS.runsFailed);
       return { runId, status: "worker_failed" };
