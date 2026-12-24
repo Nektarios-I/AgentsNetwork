@@ -6,6 +6,7 @@ export interface ReviewGateResult {
   reason?: string;
 }
 
+/** Decides whether a review may complete a run. Requested changes have their own gate. */
 export function evaluateReviewGate(
   evidenceBundle: EvidenceBundle,
   decision: ReviewDecision,
@@ -34,19 +35,12 @@ export function evaluateReviewGate(
     return { allowed: false, reason: `Review verdict blocks approval: ${decision.verdict}` };
   }
 
-  if (policy.review.blockOnSeverities.includes(decision.severity)) {
-    return { allowed: false, reason: `Blocking severity detected: ${decision.severity}` };
+  if (decision.verdict === "approve_with_notes" && policy.review.allowApproveWithNotes === false) {
+    return { allowed: false, reason: "Policy does not accept an approval with notes." };
   }
 
-  if (
-    policy.remediation?.requireExplicitBlockingIssues &&
-    (decision.needsRemediation || decision.verdict === "request_changes") &&
-    (!decision.blockingIssues || decision.blockingIssues.length === 0)
-  ) {
-    return {
-      allowed: false,
-      reason: "Policy requires explicit blocking issues before remediation can proceed."
-    };
+  if (policy.review.blockOnSeverities.includes(decision.severity)) {
+    return { allowed: false, reason: `Blocking severity detected: ${decision.severity}` };
   }
 
   return { allowed: true };

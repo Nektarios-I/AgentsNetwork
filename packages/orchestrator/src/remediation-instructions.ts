@@ -17,7 +17,11 @@ export function buildRemediationInstructions(decision: ReviewDecision): string {
   if (findings.length > 0) {
     lines.push("### Actionable findings");
     for (const finding of findings) {
-      lines.push(`- [${finding.classification}] ${finding.summary}`);
+      const place = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}: ` : "";
+      lines.push(`- [${finding.classification}] ${place}${finding.summary}`);
+      if (finding.recommendation) {
+        lines.push(`  Suggested fix: ${finding.recommendation}`);
+      }
     }
     lines.push("");
   } else if (decision.blockingIssues.length > 0) {
@@ -28,9 +32,12 @@ export function buildRemediationInstructions(decision: ReviewDecision): string {
     lines.push("");
   }
 
-  if (decision.recommendedActions.length > 0) {
+  const other_actions = decision.recommendedActions.filter(
+    (action) => !findings.some((finding) => finding.recommendation === action)
+  );
+  if (other_actions.length > 0) {
     lines.push("### Recommended actions");
-    for (const action of decision.recommendedActions) {
+    for (const action of other_actions) {
       lines.push(`- ${action}`);
     }
   }

@@ -13,6 +13,8 @@ export function compute_evidence_hash(evidence_bundle: EvidenceBundle): string {
     id: evidence_bundle.id,
     level: evidence_bundle.level,
     references: evidence_bundle.references,
+    diffs: evidence_bundle.diffs,
+    checks: evidence_bundle.checks?.map(({ command, status, exit_code }) => ({ command, status, exit_code })),
     completeness: evidence_bundle.completeness
   });
   return createHash("sha256").update(material).digest("hex");

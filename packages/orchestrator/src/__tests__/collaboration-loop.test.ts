@@ -66,7 +66,8 @@ describe("collaboration loop hardening", () => {
     expect(apply_non_progress_action("remediate", true)).toBe("await_human");
   });
 
-  it("flags deterministic local log failures", () => {
+  // H7: this used to pass a log line and rely on its words. A result now decides.
+  it("flags deterministic local check failures", () => {
     const result = evaluate_local_checks({
       id: "e1",
       runId: "r1",
@@ -75,8 +76,19 @@ describe("collaboration loop hardening", () => {
       level: "partial",
       metadata: {},
       diffs: [],
-      logs: ["npm ERR! Test failed"],
+      logs: [],
       testResults: [],
+      checks: [
+        {
+          name: "tests",
+          command: "npm test",
+          status: "failed",
+          exit_code: 1,
+          duration_ms: 1,
+          output: "npm ERR! Test failed",
+          truncated: false
+        }
+      ],
       artifacts: [],
       references: ["adapter:1"],
       collectedAt: new Date().toISOString(),

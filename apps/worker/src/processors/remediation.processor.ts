@@ -65,13 +65,16 @@ export async function processRemediationTask(
     }
   };
 
+  // The previous attempt's result must not be taken for the new one's.
+  const { adapterPoll: _poll, adapterStatusResult: _status, ...metadata } = projection.run.metadata;
+
   const updatedRun = {
     ...projection.run,
     state: "running" as const,
     currentAttempt: nextAttempt,
     updatedAt: occurredAt,
     metadata: {
-      ...projection.run.metadata,
+      ...metadata,
       lastRemediation: {
         attempt: nextAttempt,
         adapterRunId,

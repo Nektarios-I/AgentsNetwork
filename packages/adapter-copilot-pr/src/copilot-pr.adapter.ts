@@ -194,6 +194,10 @@ export class CopilotPrAdapter implements AgentAdapter {
       }
     }
 
+    if (this.options.mode === "stub") {
+      return { state: "completed", summary: `Simulated Copilot run ${adapterRunId} (stub mode)` };
+    }
+
     return {
       state: "running",
       summary: `Tracking Copilot run ${adapterRunId} (${this.options.mode} mode)`

@@ -4,3 +4,6 @@ export * from "./diff-collector.ts";
 export * from "./evidence-builder.ts";
 export * from "./logs-collector.ts";
 export * from "./test-results-collector.ts";
+export * from "./check-runner.ts";
+export * from "./redact.ts";
+export * from "./workspace-diff.ts";

@@ -5,6 +5,7 @@ export * from "./remediation-instructions.ts";
 export * from "./remediation-policy.ts";
 export * from "./github-check-gate.ts";
 export * from "./review-gate.ts";
+export * from "./completion-gate.ts";
 export * from "./state-machine.ts";
 export * from "./task-planner.ts";
 export * from "./risk-policy.ts";

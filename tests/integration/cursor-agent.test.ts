@@ -71,7 +71,8 @@ describe("cursor-agent adapter", () => {
     expect(submission.isSynchronous).toBe(false);
 
     const status = await adapter.getStatus(submission.adapterRunId);
-    expect(status.state).toBe("running");
+    // C7: nothing runs in stub mode, so "running" was never true. Completion now requires "completed".
+    expect(status.state).toBe("completed");
 
     await adapter.sendFollowup(submission.adapterRunId, "Please add tests.");
     const references = await adapter.collectReferences(submission.adapterRunId);

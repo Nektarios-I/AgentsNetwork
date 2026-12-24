@@ -13,8 +13,10 @@ function mapCursorStatusToAdapterState(status: string): AdapterStatusResult["sta
     case "finished":
       return "completed";
     case "error":
-    case "cancelled":
+    case "expired":
       return "failed";
+    case "cancelled":
+      return "cancelled";
     case "running":
     default:
       return "running";
@@ -118,13 +120,9 @@ export class CursorAgentAdapter implements AgentAdapter {
       };
     }
 
-    await this.persistRecord({
-      adapterRunId,
-      runtime,
-      workspaceRoot,
-      repoSlug,
-      state: "submitted"
-    });
+    // Nothing runs in stub mode, so the simulated work is over at once.
+    const state = context.environment.simulate_worker === "fail" ? "error" : "finished";
+    await this.persistRecord({ adapterRunId, runtime, workspaceRoot, repoSlug, state });
 
     return {
       adapterRunId,
@@ -175,9 +173,14 @@ export class CursorAgentAdapter implements AgentAdapter {
       };
     }
 
+    if (this.options.mode === "stub") {
+      const state = mapCursorStatusToAdapterState(record?.state ?? "error");
+      return { state, summary: `Simulated Cursor run ${adapterRunId} (stub mode): ${state}` };
+    }
+
     return {
-      state: "running",
-      summary: `Tracking Cursor run ${adapterRunId} (${this.options.mode} mode)`
+      state: "failed",
+      summary: `Cursor run ${adapterRunId} has no saved record, so its result is unknown.`
     };
   }
 

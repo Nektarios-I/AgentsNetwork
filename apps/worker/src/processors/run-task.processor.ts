@@ -13,13 +13,12 @@ import type {
   UsageAggregate
 } from "@acp/contracts";
 import { loadPolicy, resolveIntegrationConfiguration } from "@acp/config-loader";
-import { buildAdapterEvidenceBundle } from "@acp/evidence";
 import {
   apply_budget_action,
   buildRemediationInstructions,
   build_approval_record,
-  build_compact_review_context,
   build_human_request,
+  build_review_context,
   build_usage_record,
   compute_evidence_hash,
   compute_task_submit_fingerprint,
@@ -38,6 +37,7 @@ import {
 import { parsePullRequestUrl } from "@acp/github-integration";
 import {
   ApprovalStore,
+  EvidenceStore,
   GitHubPullRequestIndex,
   HumanRequestStore,
   UsageStore,
@@ -51,6 +51,12 @@ import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observ
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { createReviewerFromIntegration, runReview } from "../integration/reviewer.ts";
 import { shouldDeferForAsyncAdapterCompletion } from "../integration/async-adapter.ts";
+import {
+  captureRunBaseline,
+  collectRunEvidence,
+  resolveRunWorkspace,
+  type WorkspaceBaseline
+} from "../integration/run-evidence.ts";
 
 function projectRunState(nextAction: NextAction): Run["state"] {
   switch (nextAction) {
@@ -106,7 +112,9 @@ function buildExecutionContext(task: Task, runId: string, adapterId: string): Ex
     environment: {
       objective: task.objective,
       policyProfile: task.policyProfile,
-      ...(task.instructions ? { instructions: task.instructions } : {})
+      ...(task.instructions ? { instructions: task.instructions } : {}),
+      // Read by stub adapters only, to rehearse a failing worker without a provider.
+      ...(task.metadata.workerSimulation === "fail" ? { simulate_worker: "fail" } : {})
     },
     evidenceRequirements: task.evidenceRequirements
   };
@@ -138,6 +146,10 @@ function initializeRun(task: Task, runId: string, existing: RunProjection | unde
   };
 }
 
+function hasReportedCompletion(projection: RunProjection | undefined): boolean {
+  return Boolean((projection?.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt);
+}
+
 async function executeAdapterCycle(
   adapter: AgentAdapter,
   task: Task,
@@ -161,7 +173,11 @@ async function executeAdapterCycle(
         metadata: existing.run.metadata?.adapterSubmissionResult as Record<string, unknown> | undefined,
         isSynchronous: false
       },
-      status: await adapter.getStatus(adapterRunId),
+      // A result that was already reported is final; asking again could return an older state.
+      status:
+        hasReportedCompletion(existing) && existing.run.metadata?.adapterStatusResult
+          ? (existing.run.metadata.adapterStatusResult as AdapterStatusResult)
+          : await adapter.getStatus(adapterRunId),
       references: await adapter.collectReferences(adapterRunId)
     };
   }
@@ -233,11 +249,7 @@ export async function processRunTask(
     adapterId: task.workerAdapterId,
     risk_tier: task.risk_tier,
     attempt: existing?.run.currentAttempt ?? 0,
-    isRerun: Boolean(
-      existing?.adapterRunId &&
-        (existing.run.currentAttempt > 0 ||
-          (existing.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt)
-    )
+    isRerun: Boolean(existing?.adapterRunId)
   });
 
   const { adapter, manifest: adapterManifest } = await resolveWorkerAdapter(task.workerAdapterId, integration, {
@@ -255,8 +267,16 @@ export async function processRunTask(
 
   run.updatedAt = now;
 
-  if (!existing) {
+  const workspace = resolveRunWorkspace(adapterManifest.id, integration);
+  const workspace_baseline = existing?.adapterRunId
+    ? (run.metadata.workspace_baseline as WorkspaceBaseline | undefined)
+    : await captureRunBaseline(workspace);
+
+  if (!existing?.adapterRunId) {
+    // Saved before the work is submitted: without it the change could not be told apart later.
+    run.metadata = { ...run.metadata, workspace_baseline };
     await runProjectionStore.save({
+      ...(existing ?? { events: [] }),
       run,
       task,
       adapterRunId: "",
@@ -265,7 +285,6 @@ export async function processRunTask(
       active_policy,
       nextAction: "retry",
       workerSummary: "Run accepted by worker.",
-      events: [],
       updatedAt: now
     });
   }
@@ -299,19 +318,12 @@ export async function processRunTask(
     }
   }
 
-  const isRerunAfterPoll = Boolean(
-    existing?.adapterRunId &&
-      (is_check_reevaluation ||
-        existing.run.currentAttempt > 0 ||
-        (existing.run.metadata?.adapterPoll as { completedAt?: string } | undefined)?.completedAt)
-  );
-
   if (
     shouldDeferForAsyncAdapterCompletion({
       adapterId: adapterManifest.id,
       integration,
       status: adapterStatusResult,
-      isRerun: isRerunAfterPoll
+      isRerun: is_check_reevaluation || hasReportedCompletion(existing)
     })
   ) {
     const deferredAt = new Date().toISOString();
@@ -373,7 +385,7 @@ export async function processRunTask(
         pollAttempt: 1
       },
       {
-        jobId: `adapter-poll-${runId}-1`,
+        jobId: `adapter-poll-${runId}-a${run.currentAttempt}-1`,
         delay: Number.parseInt(process.env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10)
       }
     );
@@ -401,17 +413,54 @@ export async function processRunTask(
     adapterReferences
   };
 
-  const evidenceBundle = buildAdapterEvidenceBundle({
-    id: `evidence-${runId}-a${run.currentAttempt}`,
-    runId,
-    taskId,
-    adapterId: adapterManifest.id,
-    repository: task.targetRepository,
-    collectedAt: now,
-    submissionResult: adapterSubmissionResult,
-    statusResult: adapterStatusResult,
-    adapterReferences
-  });
+  if (adapterStatusResult.state === "failed" || adapterStatusResult.state === "cancelled") {
+    // Nothing to test or review, and no paid review for work that did not succeed.
+    const failed_at = new Date().toISOString();
+    const reason = adapterStatusResult.summary ?? `The worker reported "${adapterStatusResult.state}".`;
+    const latest = await runProjectionStore.findByRunId(runId);
+    await runProjectionStore.save({
+      ...(latest ?? { evidenceBundleId: "", evidenceLevel: "minimal" as const }),
+      run: { ...run, state: "failed", phase: "failed", waiting: undefined, updatedAt: failed_at },
+      task,
+      active_policy,
+      adapterRunId: adapterSubmissionResult.adapterRunId,
+      nextAction: "escalate",
+      workerSummary: `Worker ${adapterManifest.id} did not succeed: ${reason}`,
+      events: [
+        ...(latest?.events ?? []),
+        {
+          id: `event-${runId}-worker-failed-a${run.currentAttempt}`,
+          runId,
+          taskId,
+          type: "run_failed",
+          occurredAt: failed_at,
+          source: "worker",
+          payload: { adapterState: adapterStatusResult.state, message: reason, attempt: run.currentAttempt }
+        }
+      ],
+      updatedAt: failed_at
+    });
+    log.warn("worker did not succeed; run failed", { adapterState: adapterStatusResult.state });
+    getProcessMetrics().incrementCounter(ACP_METRICS.runsFailed);
+    return { runId, status: "worker_failed" };
+  }
+
+  const evidenceStore = new EvidenceStore(redis);
+  const reviewed_evidence =
+    is_check_reevaluation && existing ? await evidenceStore.findById(existing.evidenceBundleId) : undefined;
+  const evidenceBundle =
+    reviewed_evidence ??
+    (await collectRunEvidence({
+      run,
+      task,
+      adapter_id: adapterManifest.id,
+      workspace,
+      baseline: workspace_baseline,
+      integration,
+      submission: adapterSubmissionResult,
+      status: adapterStatusResult,
+      references: adapterReferences
+    }));
 
   run.metadata = {
     ...run.metadata,
@@ -625,14 +674,13 @@ export async function processRunTask(
     });
   } else {
     const reviewer = createReviewerFromIntegration(integration.perplexity);
-    const compact_context = collaboration_policy.compact_review_context
-      ? build_compact_review_context({
-          task,
-          evidence: evidenceBundle,
-          policy,
-          collaboration: prior_collaboration
-        })
-      : undefined;
+    const { text: compact_context, diff_truncated } = build_review_context({
+      task,
+      evidence: evidenceBundle,
+      policy,
+      collaboration: prior_collaboration
+    });
+    evidenceBundle.review_truncated = diff_truncated;
 
     const reviewRequest: ReviewRequest = {
       id: `review-${runId}-a${run.currentAttempt}`,
@@ -642,6 +690,8 @@ export async function processRunTask(
       reviewerProfile: task.reviewerProfile,
       evidenceBundleId: evidenceBundle.id,
       summary: `Review evidence for task ${task.objective} (attempt ${run.currentAttempt})`,
+      objective: task.objective,
+      instructions: task.instructions,
       compact_context,
       collaboration_cycle: cycle,
       createdAt: now
@@ -662,6 +712,7 @@ export async function processRunTask(
       attempt: run.currentAttempt,
       cycle,
       duration_ms: Date.now() - review_started,
+      request_count: review_outcome.request_count,
       snippet: review_outcome.usage
         ? { ...review_outcome.usage, model: review_outcome.usage.model ?? integration.perplexity.model }
         : {
@@ -717,6 +768,8 @@ export async function processRunTask(
       reviewer_call_count: count_reviewer_calls(prior_usage_records)
     });
   }
+
+  await evidenceStore.save(evidenceBundle);
 
   let decision = orchestrateRun(
     task,
@@ -1110,6 +1163,8 @@ export async function processRunTask(
     };
 
     await runProjectionStore.save({
+      ...failedProjection,
+      task,
       run: failedRun,
       adapterRunId: failedProjection?.adapterRunId ?? "",
       evidenceBundleId: failedProjection?.evidenceBundleId ?? "",

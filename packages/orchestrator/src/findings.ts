@@ -78,7 +78,8 @@ export function normalize_findings(decision: ReviewDecision): ReviewFinding[] {
 export function blocking_fingerprint(decision: ReviewDecision): string {
   const findings = normalize_findings(decision)
     .filter((finding) => finding.classification === "blocker" || finding.classification === "required_change")
-    .map((finding) => finding.summary.trim().toLowerCase())
+    // Timings differ between identical test failures.
+    .map((finding) => finding.summary.trim().toLowerCase().replace(/\d+(?:\.\d+)?\s*(?:ms|s|seconds?)\b/g, "<time>"))
     .sort();
   const material =
     findings.length > 0

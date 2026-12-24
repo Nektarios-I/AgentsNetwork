@@ -1,6 +1,15 @@
-import type { EvidenceBundle, EvidenceLevel } from "@acp/contracts";
+import type { CheckResult, EvidenceBundle, EvidenceCollection, EvidenceLevel, WorkerState } from "@acp/contracts";
 import { buildEvidenceBundle } from "./evidence-builder.ts";
 import { deriveAdapterEvidenceLevel } from "./evidence-level.ts";
+
+/** What the worker changed and what the local checks said about it. */
+export interface CollectedChange {
+  collection: EvidenceCollection;
+  diff?: string;
+  changed_files?: string[];
+  diff_truncated?: boolean;
+  checks?: CheckResult[];
+}
 
 export interface AdapterEvidenceBuildInput {
   id: string;
@@ -14,10 +23,28 @@ export interface AdapterEvidenceBuildInput {
   submissionResult: { adapterRunId: string; externalIds?: Record<string, string | undefined> };
   statusResult: { state: string; summary?: string };
   adapterReferences: string[];
+  workerState?: WorkerState;
+  change?: CollectedChange;
 }
 
-function deriveEvidenceLevel(statusResult: { summary?: string }, referenceCount: number): EvidenceLevel {
-  return deriveAdapterEvidenceLevel(statusResult, referenceCount);
+/**
+ * Strong evidence is a complete diff with passing checks. Made-up evidence never
+ * counts as strong, and without a diff there is nothing solid to review.
+ */
+function deriveEvidenceLevel(input: AdapterEvidenceBuildInput, referenceCount: number): EvidenceLevel {
+  const from_references = deriveAdapterEvidenceLevel(input.statusResult, referenceCount);
+  const change = input.change;
+  if (!change || from_references === "minimal") {
+    return from_references;
+  }
+
+  if (!change.diff) {
+    return "partial";
+  }
+
+  const checks = change.checks ?? [];
+  const all_passed = checks.length > 0 && checks.every((check) => check.status === "passed");
+  return change.collection === "workspace" && all_passed && !change.diff_truncated ? "strong" : "sufficient";
 }
 
 export function buildAdapterEvidenceBundle(input: AdapterEvidenceBuildInput): EvidenceBundle {
@@ -31,9 +58,17 @@ export function buildAdapterEvidenceBundle(input: AdapterEvidenceBuildInput): Ev
 
   const statusLog = input.statusResult.summary ? `${input.adapterId} status: ${input.statusResult.summary}` : undefined;
   const logs = statusLog ? [statusLog] : [];
-  const evidenceLevel = deriveEvidenceLevel(input.statusResult, references.length);
+  const evidenceLevel = deriveEvidenceLevel(input, references.length);
 
-  return buildEvidenceBundle({
+  const { diff, checks, changed_files } = input.change ?? {};
+  const collected = {
+    diffs: diff ? [diff] : [],
+    testResults: (checks ?? []).map((check) => `${check.command}: ${check.status}`),
+    artifacts: changed_files ?? []
+  };
+  const optional = ["diffs", "testResults", "artifacts"] as const;
+
+  const bundle = buildEvidenceBundle({
     id: input.id,
     runId: input.runId,
     taskId: input.taskId,
@@ -43,6 +78,7 @@ export function buildAdapterEvidenceBundle(input: AdapterEvidenceBuildInput): Ev
     metadata: {
       repository: input.repository
     },
+    ...collected,
     logs,
     references,
     completeness: {
@@ -51,9 +87,19 @@ export function buildAdapterEvidenceBundle(input: AdapterEvidenceBuildInput): Ev
         "adapterRunId",
         "adapterState",
         ...(input.statusResult.summary ? ["statusSummary"] : []),
-        ...(references.length > 0 ? ["adapterReferences"] : [])
+        ...(references.length > 0 ? ["adapterReferences"] : []),
+        ...optional.filter((name) => collected[name].length > 0)
       ],
-      missing: ["diffs", "testResults", "artifacts"]
+      missing: optional.filter((name) => collected[name].length === 0)
     }
   });
+
+  return {
+    ...bundle,
+    worker_state: input.workerState,
+    collection: input.change?.collection,
+    checks,
+    changed_files,
+    review_truncated: input.change?.diff_truncated
+  };
 }

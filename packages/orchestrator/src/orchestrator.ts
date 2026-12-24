@@ -7,6 +7,7 @@ import type {
   Task
 } from "@acp/contracts";
 import { createTaskPlan } from "./task-planner.ts";
+import { evaluateCompletionGate, evaluateRemediationGate } from "./completion-gate.ts";
 import { evaluateReviewGate } from "./review-gate.ts";
 import { evaluateGitHubCheckGate } from "./github-check-gate.ts";
 import { resolveNextAction, type NextAction } from "./next-action-resolver.ts";
@@ -34,16 +35,49 @@ export interface OrchestratorDecision {
   blocking_fingerprint: string;
 }
 
-/** GitHub checks only gate completion. Requested changes go to the worker straight away. */
+interface GatedAction {
+  action: NextAction;
+  reason?: string;
+}
+
+/** Each gate applies only to the action it is about, so a fix is never held up by approval rules. */
 function resolveGatedAction(
-  action: NextAction,
+  evidence: EvidenceBundle,
+  decision: ReviewDecision,
+  policy: PolicyConfig,
+  reviewGate: ReturnType<typeof evaluateReviewGate>,
   checks: ReturnType<typeof evaluateGitHubCheckGate>
-): NextAction {
-  if (action !== "complete" || checks.allowed) {
-    return action;
+): GatedAction {
+  const action = resolveNextAction(decision, policy);
+
+  if (action === "remediate") {
+    const gate = evaluateRemediationGate(evidence, decision, policy);
+    return gate.allowed ? { action } : { action: "escalate", reason: gate.reason };
   }
 
-  return checks.pending ? "await_checks" : "escalate";
+  if (action === "retry") {
+    // Collecting the same evidence again would not change it.
+    return { action: "escalate", reason: reviewGate.reason ?? decision.summary };
+  }
+
+  if (action !== "complete") {
+    return { action, reason: reviewGate.reason };
+  }
+
+  if (!reviewGate.allowed) {
+    return { action: "escalate", reason: reviewGate.reason };
+  }
+
+  const completion = evaluateCompletionGate(evidence);
+  if (!completion.allowed) {
+    return { action: completion.needs_approval ? "await_approval" : "escalate", reason: completion.reason };
+  }
+
+  if (!checks.allowed) {
+    return { action: checks.pending ? "await_checks" : "escalate", reason: checks.reason };
+  }
+
+  return { action };
 }
 
 export function orchestrateRun(
@@ -57,8 +91,11 @@ export function orchestrateRun(
   const taskPlan = createTaskPlan(task);
   const reviewGate = evaluateReviewGate(evidenceBundle, reviewDecision, policy);
   const githubCheckGate = evaluateGitHubCheckGate(run, policy);
-  const rawNextAction = resolveGatedAction(
-    reviewGate.allowed ? resolveNextAction(reviewDecision, policy) : "escalate",
+  const { action: rawNextAction, reason: gate_reason } = resolveGatedAction(
+    evidenceBundle,
+    reviewDecision,
+    policy,
+    reviewGate,
     githubCheckGate
   );
 
@@ -100,9 +137,10 @@ export function orchestrateRun(
     risk_tier: autonomy.risk_tier,
     autonomy_reason: progress.non_progress
       ? `Non-progress detected: identical blocking fingerprint repeated ${progress.identical_blocking_streak} times.`
-      : (!reviewGate.allowed ? reviewGate.reason : undefined) ??
-        (rawNextAction === "await_checks" || rawNextAction === "escalate" ? githubCheckGate.reason : undefined) ??
-        autonomy.reason,
+      : (gate_reason ??
+        (rawNextAction === "remediate" && remediated_action === "escalate"
+          ? `The policy's limit of ${policy_for_remediation.remediation?.maxCycles ?? 3} fix cycles is reached.`
+          : autonomy.reason)),
     findings,
     non_progress: progress.non_progress,
     identical_blocking_streak: progress.identical_blocking_streak,

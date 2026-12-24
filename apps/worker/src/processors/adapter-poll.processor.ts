@@ -62,7 +62,7 @@ export async function processAdapterPoll(
   });
 
   const pollEvent: Event = {
-    id: `event-${runId}-adapter-poll-${pollAttempt}`,
+    id: `event-${runId}-adapter-poll-a${projection.run.currentAttempt}-${pollAttempt}`,
     runId,
     taskId,
     type: "run_waiting_for_external_event",
@@ -77,10 +77,13 @@ export async function processAdapterPoll(
     }
   };
 
+  const attempt = projection.run.currentAttempt;
+
   if (isTerminalAdapterStatus(status.state)) {
+    const succeeded = status.state === "completed";
     const updatedRun = {
       ...projection.run,
-      state: status.state === "completed" ? ("collecting_evidence" as const) : ("failed" as const),
+      state: succeeded ? ("collecting_evidence" as const) : ("failed" as const),
       updatedAt: occurredAt,
       metadata: {
         ...projection.run.metadata,
@@ -97,21 +100,42 @@ export async function processAdapterPoll(
       ...projection,
       run: updatedRun,
       adapterRunId,
-      events: [...projection.events, pollEvent],
-      nextAction: "retry",
-      workerSummary: `Adapter ${adapterId} reached ${status.state}; resuming run-task.`,
+      events: [
+        ...projection.events,
+        pollEvent,
+        ...(succeeded
+          ? []
+          : [
+              {
+                ...pollEvent,
+                id: `event-${runId}-worker-failed-a${attempt}`,
+                type: "run_failed" as const,
+                payload: { adapterState: status.state, message: status.summary, attempt }
+              }
+            ])
+      ],
+      nextAction: succeeded ? "retry" : "escalate",
+      workerSummary: succeeded
+        ? `Adapter ${adapterId} finished; collecting evidence.`
+        : `Worker ${adapterId} did not succeed: ${status.summary ?? status.state}`,
       updatedAt: occurredAt
     });
+
+    getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollCompleted);
+    if (!succeeded) {
+      log.warn("worker did not succeed; run failed", { adapterState: status.state });
+      getProcessMetrics().incrementCounter(ACP_METRICS.runsFailed);
+      return { runId, status: "worker_failed" };
+    }
 
     const runTaskQueue = createRunTaskQueue(redis);
     await runTaskQueue.add(
       "run-task",
       { runId, taskId, task } satisfies RunTaskJobData,
-      { jobId: `run-task-${runId}-after-poll-${pollAttempt}` }
+      { jobId: `run-task-${runId}-a${attempt}-after-poll-${pollAttempt}` }
     );
 
     log.info("adapter poll completed; run-task re-queued", { adapterState: status.state });
-    getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollCompleted);
     return { runId, status: "adapter_poll_completed" };
   }
 
@@ -194,7 +218,7 @@ export async function processAdapterPoll(
       pollAttempt: nextAttempt
     },
     {
-      jobId: `adapter-poll-${runId}-${nextAttempt}`,
+      jobId: `adapter-poll-${runId}-a${attempt}-${nextAttempt}`,
       delay: resolvePollDelayMs(nextAttempt)
     }
   );
