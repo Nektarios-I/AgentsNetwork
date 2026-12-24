@@ -1,0 +1,5 @@
+# Store and check out text files with LF on every platform. Vitest and Linux
+# shells cannot parse a CRLF shebang line.
+* text=auto eol=lf
+*.png binary
+*.ico binary
