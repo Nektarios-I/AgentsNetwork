@@ -6,6 +6,7 @@
     "declaration": true,
     "outDir": "dist",
     "strict": true,
+    "erasableSyntaxOnly": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,

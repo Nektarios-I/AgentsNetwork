@@ -22,11 +22,15 @@ export const AdapterCapabilitySchema = z.enum([
   "requires_github"
 ]);
 
+/** Only adapters proven in live use are "supported". */
+export const AdapterMaturitySchema = z.enum(["supported", "experimental"]);
+
 export const AdapterManifestSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   version: z.string().min(1),
   mode: AdapterModeSchema,
+  maturity: AdapterMaturitySchema.default("experimental"),
   capabilities: z.array(AdapterCapabilitySchema).default([]),
   description: z.string().optional(),
   configSchemaRef: z.string().optional()
@@ -46,6 +50,7 @@ export const ExecutionContextSchema = z.object({
   evidenceRequirements: z.array(z.string().min(1)).default([])
 });
 
+export type AdapterMaturity = z.infer<typeof AdapterMaturitySchema>;
 export type AdapterMode = z.infer<typeof AdapterModeSchema>;
 export type AdapterCapability = z.infer<typeof AdapterCapabilitySchema>;
 export type AdapterManifest = z.infer<typeof AdapterManifestSchema>;

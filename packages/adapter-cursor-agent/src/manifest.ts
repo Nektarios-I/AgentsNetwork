@@ -5,6 +5,7 @@ export const cursorAgentManifest: AdapterManifest = {
   name: "Cursor Agent",
   version: "0.1.0",
   mode: "interactive_session",
+  maturity: "supported",
   capabilities: [
     "can_edit_local_files",
     "can_accept_followup_instructions",

@@ -5,6 +5,7 @@ export const geminiCliManifest: AdapterManifest = {
   name: "Gemini CLI",
   version: "0.1.0",
   mode: "ci_job",
+  maturity: "experimental",
   capabilities: [
     "can_edit_local_files",
     "can_run_tests",

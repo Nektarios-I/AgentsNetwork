@@ -5,6 +5,7 @@ export const copilotPrManifest: AdapterManifest = {
   name: "GitHub Copilot PR",
   version: "0.1.0",
   mode: "remote_pr",
+  maturity: "experimental",
   capabilities: [
     "can_create_pr",
     "can_accept_followup_instructions",

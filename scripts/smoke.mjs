@@ -11,7 +11,15 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { getProjectRoot } from "./resolve-pnpm.mjs";
 
-const ENTRY_POINTS = ["apps/control-plane/src/app.ts", "apps/worker/src/worker.ts", "apps/acp-ui/src/server.ts"];
+const ENTRY_POINTS = [
+  "apps/control-plane/src/app.ts",
+  "apps/worker/src/worker.ts",
+  "apps/acp-ui/src/server.ts",
+  // The worker imports adapters on demand, so its own module graph does not cover them.
+  ...["copilot-pr", "cursor-agent", "aider", "claude-code", "gemini-cli", "continue"].map(
+    (id) => `packages/adapter-${id}/src/index.ts`
+  )
+];
 
 let failures = 0;
 

@@ -5,6 +5,7 @@ export const continueManifest: AdapterManifest = {
   name: "Continue",
   version: "0.1.0",
   mode: "interactive_session",
+  maturity: "experimental",
   capabilities: [
     "can_edit_local_files",
     "can_run_tests",

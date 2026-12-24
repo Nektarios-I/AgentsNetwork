@@ -5,6 +5,7 @@ export const claudeCodeManifest: AdapterManifest = {
   name: "Claude Code",
   version: "0.1.0",
   mode: "local_cli",
+  maturity: "experimental",
   capabilities: [
     "can_edit_local_files",
     "can_run_tests",
