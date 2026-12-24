@@ -4,7 +4,7 @@ Day-to-day workflow for Agent Control Plane local development.
 
 ## Prerequisites
 
-- Node.js 20–25 (see `.node-version`; this machine targets Node 25 + pnpm 10)
+- Node.js 24 or 25 (see `.node-version`; CI and Docker use 25) and pnpm 10
 - WSL Ubuntu with `redis-server` (Windows) **or** Docker for Redis
 - pnpm 10.x preferred (`packageManager` / project-local); no separate global install required when using bootstrap
 

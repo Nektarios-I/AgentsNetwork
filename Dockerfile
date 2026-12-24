@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-alpine AS base
-RUN corepack enable && corepack prepare pnpm@8.15.9 --activate
+# Keep the Node major in step with .node-version and pnpm with package.json.
+FROM node:25-alpine AS base
+RUN npm install --global pnpm@10.12.4
 WORKDIR /app
 
 FROM base AS deps

@@ -68,7 +68,7 @@ node scripts/dev-down.mjs
 
 ### Prerequisites
 
-- Node.js 20+ (see `.node-version`)
+- Node.js 24 or 25 (see `.node-version`)
 - WSL Ubuntu with `redis-server` **or** Docker for Redis
 - No global pnpm, corepack, or Docker required for app scripts
 
@@ -87,7 +87,7 @@ All core dependencies have been researched and pinned for long-term stability:
 | Package    | Version | Notes                            |
 | ---------- | ------- | -------------------------------- |
 | Node       | >=18    | System LTS recommended           |
-| pnpm       | 8.15.9  | Stable workspace + lockfile for CI/Docker |
+| pnpm       | 10.12.4 | Stable workspace + lockfile for CI/Docker |
 | Turborepo  | ^1.11.0 | Build pipeline caching           |
 | TypeScript | ^5.6.0  | Modern TS 5.x                    |
 | Zod        | ^4.4.2  | Schema-first validation          |

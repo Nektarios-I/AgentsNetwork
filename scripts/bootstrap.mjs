@@ -43,8 +43,9 @@ console.log(`[bootstrap] project root: ${getProjectRoot()}`);
 console.log(`[bootstrap] node: ${process.version}`);
 
 ensureProjectEnvFile();
-runStep("install workspace dependencies", ["install", "--no-frozen-lockfile"]);
+runStep("install workspace dependencies", ["install", "--frozen-lockfile"]);
 runStep("verify smoke script", ["-w", "run", "smoke"]);
+runStep("lint", ["-w", "run", "lint"]);
 runStep("typecheck all packages", ["-w", "run", "typecheck"]);
 runStep("run unit/integration tests", ["test"]);
 runNodeScript("diagnose-startup.mjs", ["--phase", "preflight"]);
