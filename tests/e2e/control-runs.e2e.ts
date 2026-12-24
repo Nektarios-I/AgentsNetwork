@@ -59,7 +59,8 @@ describe("work is never submitted twice", () => {
   it("continues with finished work when ACP failed afterwards", async () => {
     worker.edits = [write(RIGHT)];
     loop.verdicts.push(approve);
-    let failures = 1;
+    // Every delivery of the job fails, not only the first.
+    let failures = 3;
     worker.before_return = (step) => {
       if (step === "references" && failures-- > 0) {
         throw new Error("lost connection");
