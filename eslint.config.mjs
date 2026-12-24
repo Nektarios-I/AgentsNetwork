@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["**/node_modules/**", "**/dist/**", "**/.turbo/**", ".acp/**", "imported/**", "logs/**", "testing/**", "handoff/**"]
+    ignores: ["**/node_modules/**", "**/dist/**", "**/.turbo/**", ".acp/**", "logs/**", "testing/**", "handoff/**"]
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

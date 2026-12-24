@@ -13,6 +13,9 @@ on:
       ACP_GITHUB_TOKEN:
         required: false
 
+permissions:
+  contents: read
+
 jobs:
   run-task:
     runs-on: ubuntu-latest
@@ -21,7 +24,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Execute task
+        env:
+          ADAPTER_ID: ${{ inputs.adapterId }}
+          TASK_ID: ${{ inputs.taskId }}
         run: |
           echo "Reusable agent task"
-          echo "Adapter: ${{ inputs.adapterId }}"
-          echo "Task: ${{ inputs.taskId }}"
+          echo "Adapter: $ADAPTER_ID"
+          echo "Task: $TASK_ID"

@@ -1,99 +1,119 @@
-# Agent Control Plane
+# Agent Control Plane (ACP)
 
-Monorepo for orchestrating bounded development tasks between worker agents and reviewer agents, with a contracts-first architecture and review-gated execution.
+ACP runs a coding agent and a separate reviewer in a loop: the agent changes the code, ACP collects the diff and test results, the reviewer judges them, and nothing risky finishes without a person.
 
-## Quick Start (Windows + WSL)
+![Run list with three completed runs and one waiting for approval](docs/images/runs-desktop.png)
 
-```powershell
-# 1. Bootstrap (once)
-node scripts/bootstrap.mjs
+*Sample tasks in stub mode. The high-risk run is waiting for a person; `invoice-rounding` went through one fix cycle.*
 
-# 2. Start full stack (Redis + control-plane + worker)
-node scripts/dev.mjs
+## Why I built it
 
-# 3. Submit a task (separate terminal)
-node scripts/dev-cli.mjs task submit --objective "smoke test" --policy local-dev-policy
-node scripts/dev-cli.mjs run follow <runId>
+I was copying work between a coding agent and a second model that checked it. ACP automates that hand-off and adds what the manual version lacked: written rules, evidence for each decision, and a point where a person has to say yes.
 
-# 4. Stop stack
-node scripts/dev-down.mjs
+## Status
+
+Version 0.2.0 (milestone A22), under active stabilisation. **The loop is tested end to end with stand-ins for the paid services. It has not yet been proven against the live Cursor and Perplexity services.** See [Limitations](#limitations).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  CLI[CLI] --> CP
+  UI[Operator UI] --> CP
+  GH[GitHub webhooks] --> CP
+  CP[Control plane<br/>Fastify API] --> Q[(Redis<br/>BullMQ queues and state)]
+  Q --> W[Worker service]
+  W --> A[Agent adapter<br/>Cursor]
+  A --> E[Evidence<br/>diff, tests, checks]
+  E --> R[Reviewer<br/>Perplexity]
+  R --> P[Policy engine]
+  P -->|fix needed| A
+  P -->|risky or unclear| H[Person]
+  P -->|approved| D[Completed]
 ```
 
-**Optional — Web UI** (personal control panel; CLI remains the source of truth):
+| Folder | Contents |
+|---|---|
+| `apps/control-plane` | HTTP API and webhooks |
+| `apps/worker` | Runs tasks, polls agents, calls the reviewer |
+| `apps/acp-ui` | Local operator panel |
+| `packages/contracts` | Shared schemas (Zod) |
+| `packages/policy-engine`, `packages/orchestrator` | Decide what happens next |
+| `packages/evidence` | Diff, test results, secret redaction |
+| `packages/adapter-*` | One package per coding agent |
+| `config/policies` | Review rules in YAML |
+| `deploy`, `docker` | Helm chart, Kubernetes manifests, images |
 
-```powershell
-pnpm -F acp-ui dev
-# → http://127.0.0.1:3080/stack.html
+## How a run works
+
+1. You submit a task with an objective, a risk level and a policy.
+2. The worker sends it to the coding agent.
+3. ACP compares the workspace before and after, and runs your test command.
+4. The reviewer gets the diff and test result and returns a structured verdict.
+5. The policy decides: complete, send the findings back for a fix, or ask a person.
+6. Every step is stored as an event, so you can see why a run ended as it did.
+
+A failed agent run cannot be approved, and high-risk or critical tasks always need a person.
+
+## Quick start
+
+You need Node.js 24 or 25 and Redis. On Windows, Redis runs in WSL; Docker Compose also works. No API keys are needed: without them ACP uses stubs.
+
+```bash
+git clone https://github.com/Nektarios-I/AgentsNetwork.git
+cd AgentsNetwork
+node scripts/bootstrap.mjs      # installs, creates .env, runs checks
+node scripts/dev.mjs            # starts Redis if needed, the API and the worker
 ```
 
-See **[UI_PLANNING.md](docs/planning/UI_PLANNING.md)** and **[apps/acp-ui/README.md](apps/acp-ui/README.md)**.
+In a second terminal:
 
-No global `pnpm`, `corepack`, or Docker required. Redis runs in WSL; Node apps run on Windows.
+```bash
+node scripts/dev-cli.mjs task submit --objective "smoke test"
+node scripts/dev-cli.mjs run list
+pnpm -F acp-ui dev              # http://127.0.0.1:3080/stack.html
+```
 
-See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPMENT.md)** for day-to-day workflow.
+`node scripts/dev-down.mjs` stops it. More in [SETUP.md](SETUP.md), [DEVELOPMENT.md](DEVELOPMENT.md) and [DEPLOYMENT.md](DEPLOYMENT.md). Settings are described in [.env.example](.env.example).
 
-## Project Status
+## Screenshots
 
-**Branch:** `a2-operational-foundation`  
-**Package version:** `0.2.0` (release tag `v0.2.0` is human-pushed — see [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md))
+| Approval needed | Run detail |
+|---|---|
+| ![Approval form for a high-risk run](docs/images/attention-desktop.png) | ![Run detail after one fix cycle](docs/images/run-detail-desktop.png) |
 
-| Milestone | Status |
-|-----------|--------|
-| **A1–A8** | Complete — vertical slice through async adapter polling |
-| **A9–A13** | Complete — metrics, containers/Helm, OTEL, cosign, SBOM |
-| **A14–A18** | Complete — run history, scaffold live CLI, logs, check gates |
-| **A19–A21** | Complete — webhook dedup/replay + retention |
-| **A22** | Complete — ship readiness docs, changelog, release gate prep |
-| **UI** | Optional personal control panel (`apps/acp-ui`); separate track from core |
+<p>
+  <img src="docs/images/run-waiting-mobile.png" alt="A waiting run on a phone" width="260">
+  <img src="docs/images/attention-mobile.png" alt="Approval form on a phone" width="260">
+</p>
 
-**Next (human):** create GitHub `origin`, push branch, open PR, optionally tag `v0.2.0`.  
-**Next (core product, A23+):** operator test hardening, live smoke with secrets, or per-repo check policy if multi-repo ops require it.
+## Testing
 
-### Highlights by era
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test        # unit, contract and integration tests
+pnpm test:e2e    # real API, worker and throwaway Redis
+pnpm smoke
+```
 
-| Era | What you get |
-|-----|--------------|
-| A3 | Stub/live GitHub, Perplexity, webhooks, policy YAML |
-| A7–A8 | Cursor SDK adapter, async poll, cloud PR option |
-| A9–A13 | Prometheus/OTEL, K8s/Helm/images, GHCR release + SBOM |
-| A14–A18 | `GET /runs`, log tail/offsets, `requiredGitHubChecks` |
-| A19–A21 | Delivery dedup/replay + retention TTL/index prune |
-| A22 | Version `0.2.0`, changelog, handoff + ship checklist |
+CI runs on every pull request. The end-to-end loop test uses a real Git workspace, a real test command, real Redis and the real reviewer client. Only the coding agent and the review service are replaced.
 
-## Common Commands
+## Limitations
 
-| Command | Purpose |
-|---------|---------|
-| `node scripts/bootstrap.mjs` | Install deps, typecheck, test, preflight |
-| `node scripts/dev.mjs` | Start Redis + apps with log capture |
-| `node scripts/dev-cli.mjs task submit` | Queue a task |
-| `node scripts/logs.mjs --follow` | Tail service logs |
-| `pnpm test` | Unit + integration tests |
-| `pnpm test:e2e` | End-to-end stack test (port 3099) |
-| `node scripts/diagnose-startup.mjs -- --phase ready` | Check Redis + ports |
-| `pnpm -F acp-ui dev` | Personal control panel (port 3080) |
+- Not proven with live Cursor or Perplexity accounts.
+- Answers to an agent's clarification questions are stored but do not change the run yet.
+- Cancelling a run does not reliably stop the agent.
+- Budget limits, approval constraints, retries and some webhook cases are incomplete.
+- Only the Cursor adapter is supported. Aider, Claude Code, Continue, Copilot and Gemini CLI are experimental.
+- The API and UI have no login. Keep them on your own machine.
 
-## Architecture Principles
+[docs/STABILISATION.md](docs/STABILISATION.md) lists every known defect, its status and its test.
 
-- **Contracts-first:** Shared shapes in `packages/contracts` (Zod)
-- **Adapter-driven workers:** `packages/adapter-*` behind `adapter-sdk`
-- **Review-gated:** Orchestrator enforces review before completion
-- **Self-contained:** Project-local toolchain, `.env`, WSL Redis layer
+## How it was made
 
-## Key Docs
+I set the goals, rules and priorities, and reviewed the results. Most of the code was written with AI coding agents (GitHub Copilot, Cursor and Claude) working under my direction. The milestone plans they worked from are kept in [docs/planning](docs/planning/README.md).
 
-- **[SETUP.md](SETUP.md)** — Bootstrap, dev stack, troubleshooting
-- **[DEVELOPMENT.md](DEVELOPMENT.md)** — Logging, testing, scripts reference
-- **[DEPLOYMENT.md](DEPLOYMENT.md)** — Containers, Helm, release images
-- **[AGENTS.md](AGENTS.md)** — Agent operating rules
-- **[PROJECT_HANDOFF_A21.md](docs/planning/PROJECT_HANDOFF_A21.md)** — Post-A21 handoff for new threads
-- **[A22_PLANNING.md](docs/planning/A22_PLANNING.md)** — Ship readiness milestone
-- **[docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md)** — Human remote / PR / tag steps
-- **[CHANGELOG.md](CHANGELOG.md)** — Release notes
-- **[HUMAN_ACTIONS.md](HUMAN_ACTIONS.md)** — Secrets, GitHub accounts, push/tag
-- **[UI_PLANNING.md](docs/planning/UI_PLANNING.md)** — Personal control panel (acp-ui)
+## License
 
----
-
-**Last updated:** July 2026  
-**Branch:** `a2-operational-foundation`
+[MIT](LICENSE) for the code in this repository. Dependencies keep their own licences; the optional `@cursor/sdk` package is proprietary to its publisher and is installed from npm, not included here.

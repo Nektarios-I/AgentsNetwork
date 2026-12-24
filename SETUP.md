@@ -4,12 +4,12 @@
 
 This repository uses a **project-local toolchain** so it does not depend on global `pnpm`, `corepack`, or Docker being installed on your machine.
 
-- **Node**: LTS v20+ recommended (see `.node-version`)
+- **Node**: 24 or 25 (see `.node-version`)
 - **pnpm**: installed into `node_modules` via root devDependency — no global install required
 - **Redis**: WSL `redis-server` (Windows) or Docker Compose (optional fallback)
 - **Config**: copy `.env.example` → `.env` (gitignored, project-scoped)
 
-### Windows + WSL (recommended on this machine)
+### Windows + WSL (recommended on Windows)
 
 WSL Ubuntu is used as the isolated infrastructure layer for Redis. Node apps can run on Windows and connect to `redis://127.0.0.1:6379` through WSL port forwarding.
 
@@ -151,7 +151,7 @@ node scripts/run-app.mjs worker          # terminal 2
 
 - **[ENVIRONMENT.md](docs/planning/ENVIRONMENT.md)** — Environment overview
 - **[AGENTS.md](AGENTS.md)** — Operating rules
-- **[A2_PLANNING.md](docs/planning/A2_PLANNING.md)** — Current milestone plan
+- **[A2_PLANNING.md](docs/planning/A2_PLANNING.md)** — Early milestone plan (history)
 
 ## Troubleshooting
 
