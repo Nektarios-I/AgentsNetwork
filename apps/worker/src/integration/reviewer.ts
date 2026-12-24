@@ -11,7 +11,8 @@ export function createReviewerFromIntegration(config: PerplexityIntegrationConfi
     mode: config.mode,
     apiKey: config.apiKey,
     model: config.model,
-    baseUrl: config.baseUrl
+    baseUrl: config.baseUrl,
+    timeoutMs: config.timeoutMs
   });
 }
 

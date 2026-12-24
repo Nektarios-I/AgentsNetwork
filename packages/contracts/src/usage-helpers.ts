@@ -118,6 +118,7 @@ export function build_usage_record(input: {
   attempt?: number;
   cycle?: number;
   duration_ms?: number;
+  request_count?: number;
   snippet?: ProviderUsageSnippet;
 }): UsageRecord {
   const snippet = input.snippet;
@@ -143,7 +144,7 @@ export function build_usage_record(input: {
     cached_tokens: snippet?.cached_tokens,
     total_tokens: snippet?.total_tokens,
     cost_usd: snippet?.cost_usd,
-    request_count: 1,
+    request_count: input.request_count ?? 1,
     duration_ms: input.duration_ms,
     source,
     estimation_confidence:

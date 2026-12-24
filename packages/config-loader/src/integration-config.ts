@@ -19,6 +19,13 @@ export interface PerplexityIntegrationConfig {
   apiKey?: string;
   model: string;
   baseUrl: string;
+  timeoutMs: number;
+}
+
+/** The command that tests the target project. Only the operator sets it. */
+export interface LocalChecksConfig {
+  command?: string;
+  timeoutMs: number;
 }
 
 export interface CursorIntegrationConfig {
@@ -38,11 +45,17 @@ export interface ResolvedIntegrationConfiguration {
   github: GitHubIntegrationConfig;
   perplexity: PerplexityIntegrationConfig;
   cursor: CursorIntegrationConfig;
+  checks: LocalChecksConfig;
   scaffold: ScaffoldAdaptersConfiguration;
 }
 
 function isTruthy(value: string | undefined): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function readPositiveInteger(value: string | undefined, fallback: number): number {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return parsed > 0 ? parsed : fallback;
 }
 
 function allowsUnsignedWebhooks(env: NodeJS.ProcessEnv): boolean {
@@ -96,7 +109,12 @@ export function resolveIntegrationConfiguration(
       mode: isTruthy(perplexityApiKey) ? "live" : "stub",
       apiKey: perplexityApiKey,
       model: env.ACP_PERPLEXITY_MODEL ?? "sonar",
-      baseUrl: env.ACP_PERPLEXITY_API_BASE_URL ?? "https://api.perplexity.ai"
+      baseUrl: env.ACP_PERPLEXITY_API_BASE_URL ?? "https://api.perplexity.ai",
+      timeoutMs: readPositiveInteger(env.ACP_PERPLEXITY_TIMEOUT_MS, 120_000)
+    },
+    checks: {
+      command: env.ACP_TEST_COMMAND?.trim() || undefined,
+      timeoutMs: readPositiveInteger(env.ACP_TEST_TIMEOUT_MS, 600_000)
     },
     cursor: {
       mode: isTruthy(cursorApiKey) ? "live" : "stub",

@@ -9,6 +9,7 @@ export interface ReviewerFactoryInput {
   apiKey?: string;
   model?: string;
   baseUrl?: string;
+  timeoutMs?: number;
 }
 
 export interface StubReviewContext {
@@ -109,35 +110,13 @@ export function createReviewerFromConfig(config: ReviewerFactoryInput): Reviewer
     const reviewer = new PerplexityReviewer({
       apiKey: config.apiKey,
       baseUrl: config.baseUrl,
-      model: config.model
+      model: config.model,
+      timeoutMs: config.timeoutMs
     });
 
     return {
       mode: "live",
-      review: async (request, evidence, policy) => {
-        try {
-          return await reviewer.review(request, evidence, policy);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          return {
-            decision: normalizeDecision({
-              verdict: "escalate",
-              severity: "high",
-              confidence: "low",
-              summary: `Live Perplexity review failed: ${message}`,
-              reasons: [message],
-              needsRemediation: false,
-              shouldEscalate: true,
-              evidenceReferences: [request.evidenceBundleId, ...evidence.references]
-            }),
-            usage: {
-              source: "unavailable",
-              estimation_confidence: "none",
-              notes: `Review failed before usage could be captured: ${message}`
-            }
-          };
-        }
-      }
+      review: (request, evidence, policy) => reviewer.review(request, evidence, policy)
     };
   }
 
