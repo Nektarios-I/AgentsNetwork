@@ -41,13 +41,8 @@ Task submit options:
   --review-simulation <mode>  Stub review mode: remediate-once
 
 Approval decide options:
-  --decision <value>       approve|reject|approve_with_constraints|request_changes|cancel
+  --decision <value>       approve|reject|request_changes|cancel
   --comment <text>         Optional human comment
-  --one-iteration-only     Constraint flag
-  --read-only-mode         Constraint flag
-  --confirm-before-external-action  Constraint flag
-  --narrower-scope <text>  Constraint text
-  --environment <name>     Constraint environment
   --decided-by <name>      Actor label (default: human)
 
 Question respond options:

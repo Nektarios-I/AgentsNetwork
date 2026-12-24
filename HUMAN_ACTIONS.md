@@ -231,7 +231,7 @@ When a run pauses for human attention:
 
 | State | What you do |
 |-------|-------------|
-| `awaiting_approval` | `node scripts/dev-cli.mjs run approvals list <runId>` then `run approvals decide <approvalId> --decision approve\|reject\|approve_with_constraints\|request_changes\|cancel` |
+| `awaiting_approval` | `node scripts/dev-cli.mjs run approvals list <runId>` then `run approvals decide <approvalId> --decision approve\|reject\|request_changes\|cancel` |
 | `awaiting_human` | `node scripts/dev-cli.mjs run questions list <runId>` then `run questions respond <requestId> --action answer\|defer\|reject\|complete_manual` |
 | UI | Open **Attention** (`/attention.html`) — same actions via CLI bridge |
 
