@@ -24,7 +24,7 @@ the owner checks in once or twice a day.
 |---|---|---|
 | Phases 1 to 3: baseline, runtime, real review | | on `main`; reviewed as pull requests 6 to 8 of the private archive |
 | A: C5, C6, H1, H6, no duplicate submissions | `section-a-control` | done; see its pull request for CI |
-| B: H4 and daily limit, H10, H11, H12, run time limit, stop after repeated failures, one worktree and branch per run | `section-b-unattended` | open |
+| B: H4 and daily limit, H10, H11, H12, run time limit, stop after repeated failures, one worktree and branch per run | `section-b-unattended` | done; stacked on section A |
 | C: task queue, parking, pull requests with evidence, check-in summary, configurable reviewer | `section-c-outer-loop` | open |
 | D: three live runs | | needs the owner's repository and spending limit |
 | E: ten tasks, agent alone against ACP | | needs the owner's approval of tasks and budget |
@@ -44,15 +44,15 @@ the owner checks in once or twice a day.
 | H1 | Webhook can revive a finished run | fixed | `tests/e2e/control-runs.e2e.ts` | A pull request event set a completed run to `running`; the run store now refuses every illegal change |
 | H2 | Merged PR queues no work | open | | |
 | H3 | Default policy needs GitHub checks; late checks ignored | fixed | `tests/integration/late-github-checks.test.ts`, `tests/e2e/runtime-parity.e2e.ts` | Runs asked a human at once; now they wait and resume when the check arrives, without a second review |
-| H4 | Budget limits, exhaustion action and duplicate detection | open | | |
+| H4 | Budget limits, exhaustion action and duplicate detection | fixed | `tests/e2e/limits.e2e.ts`, `budget-policy.test.ts` | A limit of 1 allowed no review and `escalate` was ignored; worker calls were never counted. Limits are now checked before every worker and reviewer call, and a daily limit covers all runs |
 | H5 | CRLF checkout breaks E2E on Windows | fixed | `tests/integration/redis-local-parse.test.ts` | Failed with `SyntaxError: Invalid or unexpected token` before `.gitattributes`; the test now imports the real function |
 | H6 | Approval constraints not enforced | fixed by refusal | `tests/e2e/control-runs.e2e.ts` | They were stored and ignored; now a 400 explains why and suggests `request_changes` |
 | H7 | Tests judged by words such as "error" | fixed | `completion-gate.test.ts` | "0 failed" counted as a failure; only the exit code decides now |
 | H8 | Live Copilot path incomplete | open | | Adapter stays experimental |
 | H9 | Follow-up reviewed before the fix exists | fixed | `tests/e2e/review-loop.e2e.ts` | The first attempt's result was reused for the second; it is now cleared, and a running follow-up is polled |
-| H10 | Waiting runs lose their task | open | | |
-| H11 | Lost updates; job queued before the run is saved | open | | |
-| H12 | No retries or backoff | open | | |
+| H10 | Waiting runs lose their task | fixed | `tests/e2e/recovery.e2e.ts` | After a restart a Cursor webhook could not resume its run; the task now comes from the saved run |
+| H11 | Lost updates; job queued before the run is saved | fixed | `tests/e2e/recovery.e2e.ts`, `control-cancel.e2e.ts` | Atomic saves came with section A. A run whose job was lost stayed there for ever; the worker now looks for such runs every 30 seconds |
+| H12 | No retries or backoff | fixed | `tests/e2e/recovery.e2e.ts` | One 503 of the reviewer led to a question; now three attempts with growing delay. Submissions and fix requests are never repeated |
 | H13 | Network exposure and webhook signatures | partly fixed | `tests/integration/redis-local-parse.test.ts` | Redis part done: loopback only, protected mode on. Remaining: service binding, raw-body signatures, Ingress |
 
 ## Decisions and notes
@@ -78,7 +78,7 @@ the owner checks in once or twice a day.
   27 September 2026. The reviewer now uses the Agent API (`/v1/agent`) without tools, so no
   code goes to a web search. This is untested against the live service.
 - **Diffs** are taken between two Git snapshots of the workspace, before and after the worker.
-  Older uncommitted work is left out, and the user's index is not touched. A live local
+  The user's index is not touched. A live local
   worker therefore needs `ACP_CURSOR_WORKSPACE` to point to a Git repository.
 - **Tests** run with `ACP_TEST_COMMAND`, which only the operator sets. Without it a live
   local run asks a person instead of completing. ACP's keys are removed from its environment.
@@ -86,8 +86,7 @@ the owner checks in once or twice a day.
   still needs a person.
 - **Tests changed with the behaviour:** one test expected failure from the words
   "npm ERR!" (H7), one expected a stub worker to stay "running" for ever (C7).
-- **Known limits:** redaction is best effort. Two runs in the same workspace at the same time
-  would mix their diffs. Cursor's cloud runtime and Copilot give the reviewer no diff, so
+- **Known limits:** redaction is best effort. Cursor's cloud runtime and Copilot give the reviewer no diff, so
   those runs always end with a person.
 - **Answers:** text alone goes to the worker as a new instruction. An option can also mean
   "test and review again" or "cancel". No answer skips the completion rule. An answer allows
@@ -103,3 +102,25 @@ the owner checks in once or twice a day.
 - **Cursor local runs** live inside the worker process. The adapter closed the agent right
   after starting it, which by Cursor's documentation can end the run. It now stays open until
   the run finishes. Restarting the worker therefore still loses a local run in progress.
+- **Worktrees:** every live local run gets the folder `.acp-worktrees/<repository>/<run>` next to
+  the repository and the branch `acp/<run>`, starting at the task's `ref` or the last commit.
+  Uncommitted work is not included. `ACP_SETUP_COMMAND` installs what ignored folders would hold.
+  When the run ends, the reviewed change becomes one commit on that branch and the folder is
+  removed. A failed run keeps its folder for a resume. This separates changes; it is not a
+  sandbox, because the agent can still use the shell and the network.
+- **Files that may hold secrets** (such as `.env`) are never committed. The run lists them.
+- **Daily limit** (`ACP_DAILY_LIMIT_USD`, default 5): money is reserved before each call and
+  corrected when the provider reports the cost. Cursor reports tokens but no cost, so the
+  worker's share is an **estimate** the owner sets. It is not a hard cap on the real bill: also
+  set a limit in the Cursor and Perplexity accounts. Runs over the limit continue the next day.
+- **Budget per run:** a fix is requested only if the budget also covers its review. When the
+  user answers a review question with "revise", that one fix is sent without this check; the
+  daily limit still applies.
+- **Time limit** (`ACP_RUN_TIME_LIMIT_MS`, default one hour): waiting for a person or for the
+  daily limit does not count. It also ends local Cursor runs that a worker restart has lost.
+- **No progress:** the run asks when the same findings or test failures repeat, or when fixes
+  leave the change as it was, however the reviewer words it.
+- **Review after a crash:** if ACP stops during a paid review, the review is made again.
+- **Tests changed with the behaviour in section B:** `review-loop.e2e.ts` lets its stand-in
+  worker edit the run's folder instead of the shared one, and one test in
+  `control-runs.e2e.ts` fails every delivery of a job, because single failures are now retried.

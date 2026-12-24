@@ -104,7 +104,9 @@ CI runs on every pull request. The end-to-end loop test uses a real Git workspac
 - Not proven with live Cursor or Perplexity accounts.
 - Cancelling asks the agent to stop and shows whether it did. GitHub Copilot cannot be stopped from ACP, and cancelling is not yet proven against live Cursor.
 - Approval constraints are refused, because nothing runs after an approval.
-- Budget limits, retries and some webhook cases are incomplete.
+- The daily spending limit counts an estimate for Cursor, which reports no cost. Set a limit in your provider accounts too.
+- Each run gets its own Git worktree and branch. This separates changes but is not a sandbox: agents can use the shell and the network.
+- Some GitHub webhook cases are incomplete.
 - Only the Cursor adapter is supported. Aider, Claude Code, Continue, Copilot and Gemini CLI are experimental.
 - The API and UI have no login. Keep them on your own machine.
 
