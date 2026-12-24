@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { QueueAddRequestSchema, type QueueEntry } from "@acp/contracts";
-import { is_local_request, PolicyConfigError } from "@acp/config-loader";
+import { PolicyConfigError } from "@acp/config-loader";
 import { QueueStore } from "@acp/persistence";
 import { build_check_in } from "../lib/check-in.ts";
 import { check_task, TaskRejectedError } from "../lib/submit-task.ts";
@@ -12,10 +12,6 @@ export function registerQueueRoutes(app: FastifyInstance, dependencies: Dependen
   const store = new QueueStore(dependencies.redis);
 
   app.post("/queue", async (request, reply) => {
-    if (!is_local_request(request.headers)) {
-      reply.code(403);
-      return { message: "Tasks with commands are accepted only from this machine." };
-    }
     const parsed = QueueAddRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.code(400);
@@ -85,10 +81,6 @@ export function registerQueueRoutes(app: FastifyInstance, dependencies: Dependen
 
   /** After the user removed what prevented the pull request. */
   app.post<{ Params: { runId: string } }>("/runs/:runId/deliver", async (request, reply) => {
-    if (!is_local_request(request.headers)) {
-      reply.code(403);
-      return { message: "This is accepted only from this machine." };
-    }
     const updated = await dependencies.runProjectionStore.update(request.params.runId, (current) =>
       current.delivery?.status === "failed" || current.delivery?.status === "skipped" ? { ...current, delivery: { status: "pending", attempts: 0 } } : undefined
     );

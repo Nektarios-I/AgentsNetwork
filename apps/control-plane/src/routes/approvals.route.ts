@@ -66,7 +66,12 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
   });
 
   app.post<{ Params: { approvalId: string } }>("/approvals/:approvalId/decide", async (request, reply) => {
-    const body = ApprovalDecideRequestSchema.parse(request.body);
+    const parsed = ApprovalDecideRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.code(400);
+      return { message: "The decision is not valid.", issues: parsed.error.issues };
+    }
+    const body = parsed.data;
     if (body.decision === "approve_with_constraints" || body.constraints) {
       // An approval completes the run, so nothing would run under a constraint.
       reply.code(400);
