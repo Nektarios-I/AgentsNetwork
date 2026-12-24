@@ -1,37 +1,15 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, openSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
 import { getProjectRoot, resolvePnpmInvocation } from "./resolve-pnpm.mjs";
 import {
-  buildRuntimeEnv,
   formatSessionId,
   getLogsRoot,
   isProcessAlive,
   terminateProcess
 } from "./dev-session.mjs";
-import { checkRedisReachable } from "./redis-local.mjs";
-
-function runNodeScript(scriptName, args = []) {
-  const scriptPath = join(getProjectRoot(), "scripts", scriptName);
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [scriptPath, ...args], {
-      cwd: getProjectRoot(),
-      stdio: "inherit",
-      env: process.env
-    });
-
-    child.on("exit", (code) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-
-      reject(new Error(`${scriptName} exited with code ${code ?? 1}`));
-    });
-  });
-}
+import { checkRedisReachable, parseRedisEndpoint } from "./redis-local.mjs";
 
 function checkTcpPort(host, port) {
   return new Promise((resolve) => {
@@ -49,23 +27,23 @@ function checkTcpPort(host, port) {
   });
 }
 
-async function ensureInfrastructure(httpPort) {
-  process.env.ACP_HTTP_PORT = String(httpPort);
-  process.env.ACP_HTTP_HOST = process.env.ACP_HTTP_HOST ?? "127.0.0.1";
-
-  if (!(await checkRedisReachable())) {
-    await runNodeScript("dev-up.mjs");
-    return;
+/**
+ * The E2E stack never falls back to the developer's own Redis: queue names are
+ * shared, so another stack's worker could take the test jobs.
+ */
+export function resolveE2eRedisUrl(env = process.env) {
+  const redisUrl = env.ACP_E2E_REDIS_URL?.trim();
+  if (!redisUrl) {
+    throw new Error("ACP_E2E_REDIS_URL is not set. Run E2E with `pnpm test:e2e`, which starts a throwaway Redis.");
   }
 
-  const result = spawnSync(process.execPath, [join(getProjectRoot(), "scripts", "diagnose-startup.mjs"), "--phase", "ready"], {
-    cwd: getProjectRoot(),
-    encoding: "utf8",
-    env: process.env
-  });
+  return redisUrl;
+}
 
-  if (result.status !== 0) {
-    throw new Error(`startup diagnostics failed:\n${result.stdout ?? ""}\n${result.stderr ?? ""}`);
+async function ensureInfrastructure(redisUrl) {
+  const { host, port } = parseRedisEndpoint(redisUrl);
+  if (!(await checkRedisReachable(host, port))) {
+    throw new Error(`E2E Redis is not reachable on ${host}:${port}`);
   }
 }
 
@@ -154,15 +132,21 @@ export async function startE2eStack(options = {}) {
     throw new Error(`E2E HTTP port ${httpHost}:${requestedPort} is not available`);
   }
 
-  await ensureInfrastructure(requestedPort);
+  const redisUrl = options.redisUrl ?? resolveE2eRedisUrl();
+  await ensureInfrastructure(redisUrl);
 
-  const runtimeEnv = buildRuntimeEnv({
+  // Never read .env here, and drop inherited ACP_* values: live keys, webhook
+  // secrets or a developer Redis must not reach a test stack.
+  const inheritedEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ACP_")));
+  const runtimeEnv = {
+    ...inheritedEnv,
+    ACP_REDIS_URL: redisUrl,
     ACP_HTTP_HOST: httpHost,
     ACP_HTTP_PORT: String(requestedPort),
     ACP_LOG_FORMAT: "json",
     NODE_ENV: "test",
     ...envOverrides
-  });
+  };
 
   const sessionPath = join(getLogsRoot(), `e2e-${formatSessionId()}`);
   mkdirSync(sessionPath, { recursive: true });

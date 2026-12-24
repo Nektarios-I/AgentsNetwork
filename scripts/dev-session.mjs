@@ -131,34 +131,31 @@ export function loadProjectEnv() {
   return values;
 }
 
-export function buildRuntimeEnv(overrides = {}) {
-  const projectEnv = loadProjectEnv();
-  let redisOverride = null;
-
-  try {
-    // Lazy import avoids circular init with scripts that only need session helpers.
-    const overridePath = join(getLogsRoot(), "redis-url.override");
-    if (existsSync(overridePath)) {
-      const value = readFileSync(overridePath, "utf8").trim();
-      redisOverride = value.length > 0 ? value : null;
-    }
-  } catch {
-    redisOverride = null;
+function readRedisOverride() {
+  const overridePath = join(getLogsRoot(), "redis-url.override");
+  if (!existsSync(overridePath)) {
+    return undefined;
   }
 
+  return readFileSync(overridePath, "utf8").trim() || undefined;
+}
+
+/**
+ * Precedence, highest first: explicit overrides, the shell environment, the
+ * Redis recovery override, .env, built-in defaults. The shell must win over
+ * .env so that an isolated test stack cannot reach the developer's Redis.
+ */
+export function buildRuntimeEnv(overrides = {}) {
+  const env = { ...loadProjectEnv(), ...process.env };
+
   return {
-    ...process.env,
-    ...projectEnv,
-    ACP_LOG_FORMAT: projectEnv.ACP_LOG_FORMAT ?? process.env.ACP_LOG_FORMAT ?? "pretty",
-    NODE_ENV: projectEnv.NODE_ENV ?? process.env.NODE_ENV ?? "development",
-    // Runtime override (logs/redis-url.override) wins over .env so Windows/WSL recovery sticks.
+    ...env,
+    ACP_LOG_FORMAT: env.ACP_LOG_FORMAT ?? "pretty",
+    NODE_ENV: env.NODE_ENV ?? "development",
     ACP_REDIS_URL:
-      redisOverride ??
-      projectEnv.ACP_REDIS_URL ??
-      process.env.ACP_REDIS_URL ??
-      "redis://127.0.0.1:6379",
-    ACP_HTTP_HOST: projectEnv.ACP_HTTP_HOST ?? process.env.ACP_HTTP_HOST ?? "127.0.0.1",
-    ACP_HTTP_PORT: projectEnv.ACP_HTTP_PORT ?? process.env.ACP_HTTP_PORT ?? "3000",
+      process.env.ACP_REDIS_URL ?? readRedisOverride() ?? env.ACP_REDIS_URL ?? "redis://127.0.0.1:6379",
+    ACP_HTTP_HOST: env.ACP_HTTP_HOST ?? "127.0.0.1",
+    ACP_HTTP_PORT: env.ACP_HTTP_PORT ?? "3000",
     ...overrides
   };
 }
