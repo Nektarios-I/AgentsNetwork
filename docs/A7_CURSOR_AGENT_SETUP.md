@@ -18,7 +18,7 @@ ACP_CURSOR_MODEL=composer-2.5
 ACP_CURSOR_RUNTIME=local
 
 # Local runtime workspace root (default: process.cwd())
-ACP_CURSOR_WORKSPACE=C:\path\to\YourRepo
+ACP_CURSOR_WORKSPACE=C:\path\to\your-repo
 
 # Cloud only: auto-create PR when agent finishes
 # ACP_CURSOR_AUTO_CREATE_PR=true

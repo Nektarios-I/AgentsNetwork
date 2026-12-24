@@ -149,9 +149,9 @@ node scripts/run-app.mjs worker          # terminal 2
 
 ## Documentation
 
-- **[ENVIRONMENT.md](ENVIRONMENT.md)** — Environment overview
+- **[ENVIRONMENT.md](docs/planning/ENVIRONMENT.md)** — Environment overview
 - **[AGENTS.md](AGENTS.md)** — Operating rules
-- **[A2_PLANNING.md](A2_PLANNING.md)** — Current milestone plan
+- **[A2_PLANNING.md](docs/planning/A2_PLANNING.md)** — Current milestone plan
 
 ## Troubleshooting
 

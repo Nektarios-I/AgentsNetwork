@@ -1,6 +1,6 @@
 # ACP UI — Architecture Design (Phase 1)
 
-**Stack:** Fastify + static HTML + vanilla JS (see [RESEARCH.md](./RESEARCH.md))  
+**Stack:** Fastify + static HTML + vanilla JS (see [RESEARCH.md](RESEARCH.md))  
 **Port:** `3080` (env `ACP_UI_PORT`)  
 **Principle:** CLI Bridge — browser never bypasses existing scripts.
 

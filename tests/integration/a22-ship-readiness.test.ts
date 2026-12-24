@@ -18,10 +18,10 @@ describe("A22 ship readiness", () => {
 
   it("documents changelog and human ship/PR packet", () => {
     const changelog = readRepoFile("CHANGELOG.md");
-    const checklist = readRepoFile("docs/A22_SHIP_CHECKLIST.md");
-    const prBody = readRepoFile("docs/A22_PR_BODY.md");
-    const handoff = readRepoFile("PROJECT_HANDOFF_A21.md");
-    const planning = readRepoFile("A22_PLANNING.md");
+    const checklist = readRepoFile("docs/planning/A22_SHIP_CHECKLIST.md");
+    const prBody = readRepoFile("docs/planning/A22_PR_BODY.md");
+    const handoff = readRepoFile("docs/planning/PROJECT_HANDOFF_A21.md");
+    const planning = readRepoFile("docs/planning/A22_PLANNING.md");
 
     expect(changelog).toContain("## [0.2.0]");
     expect(checklist).toContain("v0.2.0");

@@ -4,9 +4,9 @@ Local web UI for the Agent Control Plane. **The CLI is the source of truth**; th
 
 ## Docs
 
-- [RESEARCH.md](./RESEARCH.md) — stack evaluation
-- [DESIGN.md](./DESIGN.md) — architecture and API design
-- [UI_PLANNING.md](../../UI_PLANNING.md) — milestone summary
+- [RESEARCH.md](RESEARCH.md) — stack evaluation
+- [DESIGN.md](DESIGN.md) — architecture and API design
+- [UI_PLANNING.md](../../docs/planning/UI_PLANNING.md) — milestone summary
 
 ## Prerequisites
 

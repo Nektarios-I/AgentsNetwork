@@ -136,12 +136,12 @@ Pick **one** primary path (agent will implement against your choice):
 |---|--------|------|-----|
 | 5.1 | Create GitHub repo + `origin` | Before any push (this clone may have **no remote**) | GitHub → New repository; then `git remote add origin <url>` |
 | 5.2 | Push branch to remote | Before PR | `git push -u origin a2-operational-foundation` (also push `master` if needed as PR base) |
-| 5.3 | Create pull request | After A22 | GitHub UI or `gh pr create` — body template: [docs/A22_PR_BODY.md](docs/A22_PR_BODY.md) |
+| 5.3 | Create pull request | After A22 | GitHub UI or `gh pr create` — body template: [docs/A22_PR_BODY.md](docs/planning/A22_PR_BODY.md) |
 | 5.4 | Review & merge PR | After CI green | Your approval in GitHub |
 | 5.5 | Tag `v0.2.0` | After merge (optional release) | `git tag -a v0.2.0 -m "..."` then `git push origin v0.2.0` — triggers GHCR/cosign/SBOM |
 | 5.6 | Approve agent plan | Before large work | Reply in chat: "proceed", "approved", etc. |
 
-**Full A22 ship steps:** [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md)
+**Full A22 ship steps:** [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md)
 
 ---
 
@@ -204,7 +204,7 @@ Before A3 implementation starts, decide and tell the agent:
 | Need GitHub webhook testing | §4.4 |
 | Need Perplexity reviewer live | §4.5 |
 | Milestone sign-off / PR | §5 → §6 |
-| Ship / remote / `v0.2.0` tag | §5 + [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md) |
+| Ship / remote / `v0.2.0` tag | §5 + [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md) |
 | Agent asks for approval | §5.6, §7 |
 
 ---
@@ -238,8 +238,8 @@ When a run pauses for human attention:
 **Secrets:** never paste API keys/tokens into approval comments, question answers, logs, or UI fields. Use `secret_ref` (env var name) + `completion_attestation` only. Put real values in local `.env`.
 
 Progress handoffs for agents/LLMs:
-- [docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md](docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md)
-- [docs/ACP_AUTONOMY_M2_PROGRESS_HANDOFF.md](docs/ACP_AUTONOMY_M2_PROGRESS_HANDOFF.md) (collaboration loop / non-progress)
+- [docs/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md](docs/planning/ACP_AUTONOMY_M1_PROGRESS_HANDOFF.md)
+- [docs/ACP_AUTONOMY_M2_PROGRESS_HANDOFF.md](docs/planning/ACP_AUTONOMY_M2_PROGRESS_HANDOFF.md) (collaboration loop / non-progress)
 
 When a run pauses with reason mentioning **non-progress**, the worker/reviewer loop repeated the same blocking findings. Choose whether to change scope, provide clarification, or cancel — do not blindly approve endless retries.
 

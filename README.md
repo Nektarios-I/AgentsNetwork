@@ -26,7 +26,7 @@ pnpm -F acp-ui dev
 # → http://127.0.0.1:3080/stack.html
 ```
 
-See **[UI_PLANNING.md](UI_PLANNING.md)** and **[apps/acp-ui/README.md](apps/acp-ui/README.md)**.
+See **[UI_PLANNING.md](docs/planning/UI_PLANNING.md)** and **[apps/acp-ui/README.md](apps/acp-ui/README.md)**.
 
 No global `pnpm`, `corepack`, or Docker required. Redis runs in WSL; Node apps run on Windows.
 
@@ -35,7 +35,7 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 ## Project Status
 
 **Branch:** `a2-operational-foundation`  
-**Package version:** `0.2.0` (release tag `v0.2.0` is human-pushed — see [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md))
+**Package version:** `0.2.0` (release tag `v0.2.0` is human-pushed — see [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md))
 
 | Milestone | Status |
 |-----------|--------|
@@ -86,12 +86,12 @@ See **[SETUP.md](SETUP.md)** for full procedures and **[DEVELOPMENT.md](DEVELOPM
 - **[DEVELOPMENT.md](DEVELOPMENT.md)** — Logging, testing, scripts reference
 - **[DEPLOYMENT.md](DEPLOYMENT.md)** — Containers, Helm, release images
 - **[AGENTS.md](AGENTS.md)** — Agent operating rules
-- **[PROJECT_HANDOFF_A21.md](PROJECT_HANDOFF_A21.md)** — Post-A21 handoff for new threads
-- **[A22_PLANNING.md](A22_PLANNING.md)** — Ship readiness milestone
-- **[docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md)** — Human remote / PR / tag steps
+- **[PROJECT_HANDOFF_A21.md](docs/planning/PROJECT_HANDOFF_A21.md)** — Post-A21 handoff for new threads
+- **[A22_PLANNING.md](docs/planning/A22_PLANNING.md)** — Ship readiness milestone
+- **[docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md)** — Human remote / PR / tag steps
 - **[CHANGELOG.md](CHANGELOG.md)** — Release notes
 - **[HUMAN_ACTIONS.md](HUMAN_ACTIONS.md)** — Secrets, GitHub accounts, push/tag
-- **[UI_PLANNING.md](UI_PLANNING.md)** — Personal control panel (acp-ui)
+- **[UI_PLANNING.md](docs/planning/UI_PLANNING.md)** — Personal control panel (acp-ui)
 
 ---
 

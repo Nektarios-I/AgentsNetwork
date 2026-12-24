@@ -56,7 +56,7 @@ pnpm -F acp-ui dev
 | Policies | Read-only policy YAML |
 | Guide | Human-only setup checklist |
 
-See **[apps/acp-ui/README.md](apps/acp-ui/README.md)** and **[UI_VALIDATION.md](UI_VALIDATION.md)**.
+See **[apps/acp-ui/README.md](apps/acp-ui/README.md)** and **[UI_VALIDATION.md](docs/planning/UI_VALIDATION.md)**.
 
 ## Environment Variables
 
@@ -159,21 +159,21 @@ Full policy YAML is enforced at review gate and next-action resolution.
 
 ## Milestone status
 
-- **A2–A5:** Complete — see `PROJECT_STATE_A5_COMPLETE.md`
-- **A6:** Complete — see `PROJECT_STATE_A6_COMPLETE.md`
-- **A7:** Complete — Cursor agent adapter, see `A7_PLANNING.md`
-- **A8:** Complete — async adapter polling, see `A8_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
-- **A9:** Complete — metrics, k8s, cursor webhooks, see `A9_PLANNING.md`
-- **A10:** Complete — container images, Helm chart, see `A10_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
-- **A11:** Complete — OTEL tracing, external Redis Helm, GHCR release — see `A11_PLANNING.md`
-- **A12:** Complete — OTLP metrics, otel-collector, cosign — see `A12_PLANNING.md`
-- **A13:** Complete — log/trace correlation, external OTLP Helm, SBOM — see `A13_PLANNING.md`
-- **A14:** Complete — run history API/CLI, GitHub check metadata — see `A14_PLANNING.md`
-- **A15:** Complete — scaffold CLI live mode, GitHub check gates — see `A15_PLANNING.md`
-- **A16–A18:** Complete — async scaffold CLI, log tail/offsets, required-check allowlist — see `A16_PLANNING.md` … `A18_PLANNING.md`
-- **A19–A21:** Complete — webhook dedup/replay + retention — see `A19_PLANNING.md` … `A21_PLANNING.md` and `PROJECT_STATE_A21_COMPLETE.md`
-- **A22:** Complete — ship readiness (version `0.2.0`, changelog, human ship checklist) — see `A22_PLANNING.md` and [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md)
-- **Handoff:** [PROJECT_HANDOFF_A21.md](PROJECT_HANDOFF_A21.md)
+- **A2–A5:** Complete — see `docs/planning/PROJECT_STATE_A5_COMPLETE.md`
+- **A6:** Complete — see `docs/planning/PROJECT_STATE_A6_COMPLETE.md`
+- **A7:** Complete — Cursor agent adapter, see `docs/planning/A7_PLANNING.md`
+- **A8:** Complete — async adapter polling, see `docs/planning/A8_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
+- **A9:** Complete — metrics, k8s, cursor webhooks, see `docs/planning/A9_PLANNING.md`
+- **A10:** Complete — container images, Helm chart, see `docs/planning/A10_PLANNING.md` and [DEPLOYMENT.md](DEPLOYMENT.md)
+- **A11:** Complete — OTEL tracing, external Redis Helm, GHCR release — see `docs/planning/A11_PLANNING.md`
+- **A12:** Complete — OTLP metrics, otel-collector, cosign — see `docs/planning/A12_PLANNING.md`
+- **A13:** Complete — log/trace correlation, external OTLP Helm, SBOM — see `docs/planning/A13_PLANNING.md`
+- **A14:** Complete — run history API/CLI, GitHub check metadata — see `docs/planning/A14_PLANNING.md`
+- **A15:** Complete — scaffold CLI live mode, GitHub check gates — see `docs/planning/A15_PLANNING.md`
+- **A16–A18:** Complete — async scaffold CLI, log tail/offsets, required-check allowlist — see `docs/planning/A16_PLANNING.md` … `docs/planning/A18_PLANNING.md`
+- **A19–A21:** Complete — webhook dedup/replay + retention — see `docs/planning/A19_PLANNING.md` … `docs/planning/A21_PLANNING.md` and `docs/planning/PROJECT_STATE_A21_COMPLETE.md`
+- **A22:** Complete — ship readiness (version `0.2.0`, changelog, human ship checklist) — see `docs/planning/A22_PLANNING.md` and [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md)
+- **Handoff:** [PROJECT_HANDOFF_A21.md](docs/planning/PROJECT_HANDOFF_A21.md)
 
 ## Quick validation
 

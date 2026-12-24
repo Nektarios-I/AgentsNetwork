@@ -190,7 +190,7 @@ git push origin v0.2.0
 That triggers `.github/workflows/release-images.yml` to **push GHCR images**, **cosign-sign**, and generate **Syft SBOM** artifacts.
 
 Prerequisites: GitHub remote exists, workflow permissions include `packages: write` and `id-token: write`.  
-See [docs/A22_SHIP_CHECKLIST.md](docs/A22_SHIP_CHECKLIST.md) and [CHANGELOG.md](CHANGELOG.md).
+See [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Recommended next production steps
 
