@@ -39,6 +39,42 @@ export interface CursorFollowupInput {
   autoCreatePr?: boolean;
 }
 
+interface CursorRunHandle {
+  id: string;
+  status: string;
+  wait(): Promise<unknown>;
+  cancel(): Promise<void>;
+}
+
+/** Local runs live in this process: the agent must stay open until its run has finished. */
+const active_runs = new Map<string, CursorRunHandle>();
+
+function keep_until_finished(agent: { [Symbol.asyncDispose]?: () => Promise<void> }, run: CursorRunHandle): void {
+  active_runs.set(run.id, run);
+  void run
+    .wait()
+    .catch(() => undefined)
+    .then(() => agent[Symbol.asyncDispose]?.())
+    .catch(() => undefined)
+    .finally(() => active_runs.delete(run.id));
+}
+
+export async function cancelCursorRun(input: Omit<CursorRunStatusInput, "probeTimeoutMs">): Promise<void> {
+  const active = active_runs.get(input.runId);
+  if (active) {
+    await active.cancel();
+    return;
+  }
+
+  const { Agent } = await loadCursorSdk();
+  await Agent.cancelRun(input.runId, {
+    apiKey: input.apiKey,
+    runtime: input.runtime,
+    agentId: input.agentId,
+    ...(input.runtime === "local" && input.cwd ? { cwd: input.cwd } : {})
+  });
+}
+
 async function loadCursorSdk() {
   try {
     return await import("@cursor/sdk");
@@ -117,18 +153,11 @@ export async function launchCursorAgentRun(input: CursorLaunchInput): Promise<Cu
 
   try {
     const run = await agent.send(input.prompt);
-    const runId = run.id;
-    const agentId = agent.agentId;
-
-    return {
-      agentId,
-      runId,
-      status: "running"
-    };
-  } finally {
-    if (typeof agent[Symbol.asyncDispose] === "function") {
-      await agent[Symbol.asyncDispose]();
-    }
+    keep_until_finished(agent, run);
+    return { agentId: agent.agentId, runId: run.id, status: "running" };
+  } catch (error) {
+    await agent[Symbol.asyncDispose]?.();
+    throw error;
   }
 }
 
@@ -171,7 +200,8 @@ export async function getCursorRunStatus(input: CursorRunStatusInput): Promise<C
   return { status: "running" };
 }
 
-export async function sendCursorAgentFollowup(input: CursorFollowupInput): Promise<{ runId: string; status: string; pullRequestUrl?: string }> {
+/** Returns once the follow-up has started; its result is polled like that of the first run. */
+export async function sendCursorAgentFollowup(input: CursorFollowupInput): Promise<{ runId: string; status: string }> {
   const { Agent } = await loadCursorSdk();
   const runtimeOptions = resolveRuntimeOptions({
     runtime: input.runtime,
@@ -188,15 +218,10 @@ export async function sendCursorAgentFollowup(input: CursorFollowupInput): Promi
 
   try {
     const run = await agent.send(input.prompt);
-    const result = await run.wait();
-    return {
-      runId: result.id ?? run.id,
-      status: result.status,
-      pullRequestUrl: extractPullRequestUrl(result)
-    };
-  } finally {
-    if (typeof agent[Symbol.asyncDispose] === "function") {
-      await agent[Symbol.asyncDispose]();
-    }
+    keep_until_finished(agent, run);
+    return { runId: run.id, status: "running" };
+  } catch (error) {
+    await agent[Symbol.asyncDispose]?.();
+    throw error;
   }
 }

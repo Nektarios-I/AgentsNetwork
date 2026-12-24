@@ -1,9 +1,10 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   AgentAdapter,
+  AdapterCancelResult,
   AdapterFollowupContext,
   AdapterHealthResult,
   AdapterStatusResult,
@@ -37,6 +38,14 @@ export interface ScaffoldCliAdapterOptions {
   artifactRoot?: string;
   timeoutMs?: number;
   asyncEnabled?: boolean;
+}
+
+/** On Windows the command runs in a shell, and stopping only the shell would leave it running. */
+function stopChild(child: ChildProcess): boolean {
+  if (process.platform === "win32" && child.pid) {
+    return spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).status === 0;
+  }
+  return child.kill("SIGTERM");
 }
 
 async function ensureArtifactDir(root: string, adapterId: string): Promise<string> {
@@ -200,7 +209,7 @@ export class ScaffoldCliAdapter implements AgentAdapter {
 
   private finalizeLiveRecord(adapterRunId: string, exitCode: number): void {
     const record = this.records.get(adapterRunId);
-    if (!record) {
+    if (!record || record.state === "cancelled") {
       return;
     }
 
@@ -370,16 +379,22 @@ export class ScaffoldCliAdapter implements AgentAdapter {
     record.summary = `Follow-up requested for ${adapterRunId}: ${instructions.slice(0, 120)}`;
   }
 
-  async cancel(adapterRunId: string): Promise<void> {
+  async cancel(adapterRunId: string): Promise<AdapterCancelResult> {
     const record = this.records.get(adapterRunId);
-    if (!record?.child || record.state !== "running") {
-      return;
+    if (!record) {
+      return { stopped: false, message: `ACP no longer knows this ${this.options.adapterId} run; it may still be running.` };
+    }
+    if (!record.child || record.state !== "running") {
+      return { stopped: true, message: `The ${this.options.adapterId} command had already ended.` };
+    }
+    if (!stopChild(record.child)) {
+      return { stopped: false, message: `The ${this.options.adapterId} command could not be stopped.` };
     }
 
-    record.child.kill("SIGTERM");
     record.state = "cancelled";
     record.summary = `${this.options.adapterId} CLI run cancelled.`;
     record.child = undefined;
+    return { stopped: true, message: `The ${this.options.adapterId} command was stopped.` };
   }
 
   normalizeEvent(event: unknown): Record<string, unknown> {

@@ -49,6 +49,12 @@ export interface AdapterFollowupContext {
   };
 }
 
+/** Whether the provider's work really ended. `message` is shown to the user. */
+export interface AdapterCancelResult {
+  stopped: boolean;
+  message: string;
+}
+
 export interface AgentAdapter {
   manifest(): AdapterManifest;
   healthCheck(): Promise<AdapterHealthResult>;
@@ -56,6 +62,6 @@ export interface AgentAdapter {
   getStatus(adapterRunId: string): Promise<AdapterStatusResult>;
   collectReferences(adapterRunId: string): Promise<string[]>;
   sendFollowup(adapterRunId: string, instructions: string, context?: AdapterFollowupContext): Promise<void>;
-  cancel(adapterRunId: string): Promise<void>;
+  cancel(adapterRunId: string): Promise<AdapterCancelResult>;
   normalizeEvent(event: unknown): Record<string, unknown>;
 }

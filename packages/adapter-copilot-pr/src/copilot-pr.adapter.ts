@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterFollowupContext, AgentAdapter, AdapterHealthResult, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
+import type { AdapterCancelResult, AdapterFollowupContext, AgentAdapter, AdapterHealthResult, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
 import type { ExecutionContext, Task } from "@acp/contracts";
 import { createGitHubClientFromConfig, IssuesClient, PullsClient } from "@acp/github-integration";
 import type { CopilotPrAdapterOptions, CopilotRunRecord } from "./adapter-options.ts";
@@ -253,8 +253,11 @@ export class CopilotPrAdapter implements AgentAdapter {
     await this.persistRecord(record);
   }
 
-  async cancel(_adapterRunId: string): Promise<void> {
-    return;
+  async cancel(_adapterRunId: string): Promise<AdapterCancelResult> {
+    return {
+      stopped: false,
+      message: "ACP cannot stop Copilot. Stop its session, or close its issue or pull request, on GitHub."
+    };
   }
 
   normalizeEvent(event: unknown): Record<string, unknown> {
