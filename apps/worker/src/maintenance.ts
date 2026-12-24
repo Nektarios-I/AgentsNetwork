@@ -25,6 +25,8 @@ export interface SweepInput {
 }
 
 const RECENT_RUNS = 500;
+/** Older runs were abandoned, for example by an earlier version. Restarting them could cost money unasked. */
+const MAX_IDLE_MS = 7 * 24 * 3_600_000;
 
 /** Runs that wait for a person or for GitHub are not ACP's to move on. */
 function is_working({ run, nextAction }: RunProjection): boolean {
@@ -140,6 +142,7 @@ export async function sweep_runs(input: SweepInput): Promise<void> {
         continue;
       }
 
+      const idle = now - Date.parse(projection.updatedAt);
       const deadline = Date.parse(String(run.metadata.deadline_at ?? ""));
       if (deadline <= now) {
         await fail_run(store, id, "Stopped: the run reached its time limit (ACP_RUN_TIME_LIMIT_MS).");
@@ -148,7 +151,7 @@ export async function sweep_runs(input: SweepInput): Promise<void> {
         });
         await stop_worker(store, adapter, id);
         logger.warn("run stopped at its time limit", { runId: id });
-      } else if (!with_jobs.has(id) && now - Date.parse(projection.updatedAt) >= idle_ms) {
+      } else if (!with_jobs.has(id) && idle >= idle_ms && idle <= MAX_IDLE_MS) {
         await requeue(redis, projection);
         logger.warn("run had no job; queued again", { runId: id, state: run.state });
       }

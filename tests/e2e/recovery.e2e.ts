@@ -101,6 +101,16 @@ describe("lost jobs (H11)", () => {
     60_000
   );
 
+  it("leaves a run alone that nobody touched for a long time", async () => {
+    const run_id = await loop.submit();
+    await lose_jobs();
+    const old = new Date(Date.now() - 8 * 24 * 3_600_000).toISOString();
+    await loop.deps.runProjectionStore.update(run_id, (current) => ({ ...current, updatedAt: old }));
+    await sweep();
+    expect(await loop.drain()).toBe(0);
+    expect(worker.submissions).toHaveLength(0);
+  }, 30_000);
+
   it("keeps both changes when two writers save the same run", async () => {
     const run_id = await loop.submit();
     const { events } = await loop.run(run_id);

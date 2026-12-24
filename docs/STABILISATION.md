@@ -120,6 +120,10 @@ the owner checks in once or twice a day.
   daily limit does not count. It also ends local Cursor runs that a worker restart has lost.
 - **No progress:** the run asks when the same findings or test failures repeat, or when fixes
   leave the change as it was, however the reviewer words it.
+- **Lost runs** continue by themselves for seven days only. Older unfinished runs stay as they are,
+  because restarting them could cost money that nobody asked for.
+- **Tests and Redis:** five tests passed an in-memory stand-in to BullMQ, which then used the
+  default Redis of the machine. Queues now refuse anything but a real connection.
 - **Review after a crash:** if ACP stops during a paid review, the review is made again.
 - **Tests changed with the behaviour in section B:** `review-loop.e2e.ts` lets its stand-in
   worker edit the run's folder instead of the shared one, and one test in
