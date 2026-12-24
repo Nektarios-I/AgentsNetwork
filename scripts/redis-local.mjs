@@ -2,8 +2,7 @@
 
 /**
  * Shared Redis helpers for local Windows/WSL and Linux/Docker workflows.
- * Ensures Windows processes can reach Redis on 127.0.0.1:6379 even when
- * the WSL redis-server is loopback-bound (common Ubuntu default).
+ * Redis has no password, so every instance started here stays on loopback.
  *
  * Uses `sudo -n` so UI/CLI never hang on an interactive password prompt.
  */
@@ -107,16 +106,6 @@ function runWsl(bashCommand, timeoutMs = WSL_TIMEOUT_MS) {
   });
 }
 
-export function getWslIp() {
-  const result = runWsl("hostname -I", 10_000);
-  if (result.status !== 0) {
-    return null;
-  }
-
-  const ip = (result.stdout ?? "").trim().split(/\s+/)[0];
-  return ip || null;
-}
-
 function wslRedisPing() {
   const result = runWsl("redis-cli ping", 10_000);
   return {
@@ -166,82 +155,23 @@ function startRedisViaDocker() {
 }
 
 /**
- * Open WSL Redis bind so Windows can reach it via localhost relay and/or WSL IP.
- * Backs up redis.conf once, then restarts the service. Requires passwordless sudo (`sudo -n`).
+ * Shell command for the user-owned Redis (no sudo). Loopback only: WSL relays
+ * 127.0.0.1 to Windows, so Redis never needs to listen on a network interface.
  */
-function openWslRedisBindForWindows() {
-  const script = [
-    "set -e",
-    "CONF=/etc/redis/redis.conf",
-    'if [ ! -f "$CONF" ]; then echo "missing $CONF"; exit 1; fi',
-    'if ! sudo -n true >/dev/null 2>&1; then echo "sudo -n unavailable (passwordless sudo required for bind fix)"; exit 2; fi',
-    'if [ ! -f "${CONF}.acp-bak" ]; then sudo -n cp "$CONF" "${CONF}.acp-bak"; fi',
-    "sudo -n sed -i -E 's/^bind .*/bind 0.0.0.0 ::1/' \"$CONF\"",
-    "sudo -n sed -i -E 's/^protected-mode yes/protected-mode no/' \"$CONF\"",
-    "sudo -n service redis-server restart",
-    "sleep 1",
-    "redis-cli ping",
-    "ss -ltn | grep 6379 || true"
-  ].join(" && ");
-
-  const result = runWsl(script, 40_000);
-  return {
-    ok: result.status === 0 && (result.stdout ?? "").includes("PONG"),
-    output: `${result.stdout ?? ""}${result.stderr ?? ""}`.trim(),
-    timedOut: Boolean(result.error && result.error.code === "ETIMEDOUT")
-  };
+export function buildUserRedisCommand(port = USER_REDIS_PORT) {
+  return [
+    `redis-server --daemonize yes --port ${port}`,
+    "--bind 127.0.0.1 --protected-mode yes",
+    '--dir "$HOME/.acp-redis" --dbfilename dump.rdb'
+  ].join(" ");
 }
 
-function setupWindowsPortProxy(wslIp, port = DEFAULT_REDIS_PORT) {
-  if (!wslIp) {
-    return { ok: false, output: "no WSL IP" };
-  }
-
-  spawnSync(
-    "netsh",
-    ["interface", "portproxy", "delete", "v4tov4", `listenaddress=${DEFAULT_REDIS_HOST}`, `listenport=${port}`],
-    { encoding: "utf8", windowsHide: true, timeout: 5_000 }
-  );
-
-  const add = spawnSync(
-    "netsh",
-    [
-      "interface",
-      "portproxy",
-      "add",
-      "v4tov4",
-      `listenaddress=${DEFAULT_REDIS_HOST}`,
-      `listenport=${port}`,
-      `connectaddress=${wslIp}`,
-      `connectport=${port}`
-    ],
-    { encoding: "utf8", windowsHide: true, timeout: 5_000 }
-  );
-
-  const output = `${add.stdout ?? ""}${add.stderr ?? ""}`.trim();
-  return {
-    ok: add.status === 0,
-    output:
-      output ||
-      (add.status === 0
-        ? `portproxy ${DEFAULT_REDIS_HOST}:${port} -> ${wslIp}:${port}`
-        : "portproxy failed (Administrator shell may be required)")
-  };
-}
-
-/**
- * Start a user-owned Redis in WSL on 6380 bound to 0.0.0.0 (no sudo).
- * Windows can reach it via the WSL eth IP.
- */
 function startUserRedisInWsl() {
   const script = [
-    "set -e",
     'mkdir -p "$HOME/.acp-redis"',
-    'if redis-cli -p 6380 ping 2>/dev/null | grep -q PONG; then echo PONG; exit 0; fi',
-    'redis-server --daemonize yes --port 6380 --bind 0.0.0.0 --protected-mode no --dir "$HOME/.acp-redis" --dbfilename dump.rdb',
+    `{ redis-cli -p ${USER_REDIS_PORT} ping 2>/dev/null | grep -q PONG || ${buildUserRedisCommand()}; }`,
     "sleep 1",
-    "redis-cli -p 6380 ping",
-    "ss -ltn | grep 6380 || true"
+    `redis-cli -p ${USER_REDIS_PORT} ping`
   ].join(" && ");
 
   const result = runWsl(script, 30_000);
@@ -263,6 +193,7 @@ export async function ensureRedisReachable(options = {}) {
   const steps = [];
 
   if (await checkRedisReachable(host, port)) {
+    clearRedisUrlOverride();
     return {
       ok: true,
       message: `Redis already reachable on ${host}:${port}`,
@@ -291,53 +222,34 @@ export async function ensureRedisReachable(options = {}) {
       }
     }
 
-    // Initial Windows connect failed. Prefer a durable endpoint over flaky localhost relay.
-    if (inside.ok || steps.includes("wsl-start-ok")) {
-      log("[redis-local] Opening WSL Redis bind for Windows access (sudo -n)...");
-      const opened = openWslRedisBindForWindows();
-      steps.push(opened.ok ? "wsl-bind-opened" : "wsl-bind-failed");
-      if (opened.output) {
-        log(`[redis-local] ${opened.output}`);
-      }
+    if (await waitForRedisReachable(host, port, 5_000)) {
+      clearRedisUrlOverride();
+      return {
+        ok: true,
+        message: `Redis reachable on ${host}:${port}`,
+        redisUrl: `redis://${host}:${port}`,
+        steps
+      };
+    }
 
-      const wslIpForProxy = getWslIp();
-      if (opened.ok && wslIpForProxy) {
-        const proxy = setupWindowsPortProxy(wslIpForProxy, port);
-        steps.push(proxy.ok ? "portproxy-ok" : "portproxy-skipped");
-        log(`[redis-local] portproxy: ${proxy.output}`);
-      }
+    log(`[redis-local] Starting user-owned WSL Redis on ${DEFAULT_REDIS_HOST}:${USER_REDIS_PORT} (no sudo)...`);
+    const userRedis = startUserRedisInWsl();
+    steps.push(userRedis.ok ? "user-redis-ok" : "user-redis-failed");
+    if (!userRedis.ok && userRedis.output) {
+      log(`[redis-local] ${userRedis.output}`);
+    }
 
-      if (opened.ok && (await waitForRedisReachable(host, port, 8_000))) {
-        clearRedisUrlOverride();
-        return {
-          ok: true,
-          message: `Redis reachable on ${host}:${port} after WSL bind fix`,
-          redisUrl: `redis://${host}:${port}`,
-          steps
-        };
-      }
+    if (userRedis.ok && (await waitForRedisReachable(DEFAULT_REDIS_HOST, USER_REDIS_PORT, 8_000))) {
+      const redisUrl = `redis://${DEFAULT_REDIS_HOST}:${USER_REDIS_PORT}`;
+      writeRedisUrlOverride(redisUrl);
+      steps.push("redis-url-override-written");
+      log(`[redis-local] Wrote Redis URL override: ${redisUrl}`);
+      log("[redis-local] Restart control-plane/worker (or Start stack) so apps pick up the override.");
+      return { ok: true, message: `Redis reachable via override ${redisUrl}`, redisUrl, steps };
+    }
 
-      log("[redis-local] Starting user-space WSL Redis on 0.0.0.0:6380 (no sudo)...");
-      const userRedis = startUserRedisInWsl();
-      steps.push(userRedis.ok ? "user-redis-ok" : "user-redis-failed");
-      if (userRedis.output) {
-        log(`[redis-local] ${userRedis.output}`);
-      }
-
-      const wslIp = getWslIp();
-      if (userRedis.ok && wslIp && (await waitForRedisReachable(wslIp, USER_REDIS_PORT, 8_000))) {
-        const redisUrl = `redis://${wslIp}:${USER_REDIS_PORT}`;
-        writeRedisUrlOverride(redisUrl);
-        steps.push("redis-url-override-written");
-        log(`[redis-local] Wrote Redis URL override: ${redisUrl}`);
-        log("[redis-local] Restart control-plane/worker (or Start stack) so apps pick up the override.");
-        return {
-          ok: true,
-          message: `Redis reachable via override ${redisUrl}`,
-          redisUrl,
-          steps
-        };
-      }
+    if (userRedis.ok) {
+      log("[redis-local] Redis runs in WSL but Windows cannot reach it. Check that localhostForwarding is not disabled in %USERPROFILE%\\.wslconfig.");
     }
   } else {
     const serviceStart = startRedisViaService();
@@ -380,7 +292,6 @@ export function redisEnsureHint() {
   if (process.platform === "win32") {
     return [
       'wsl -e bash -lc "sudo service redis-server start && redis-cli ping"',
-      'wsl -e bash -lc "sudo sed -i -E \'s/^bind .*/bind 0.0.0.0 ::1/\' /etc/redis/redis.conf && sudo sed -i -E \'s/^protected-mode yes/protected-mode no/\' /etc/redis/redis.conf && sudo service redis-server restart"',
       "node scripts/ui-redis-start.mjs   # may start user Redis on WSL :6380 and write logs/redis-url.override",
       "docker compose up -d redis"
     ];
