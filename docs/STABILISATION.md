@@ -28,6 +28,7 @@ the owner checks in once or twice a day.
 | C: task queue, parking, pull requests with evidence, check-in summary, configurable reviewer | `section-c-outer-loop` | done with stand-ins, not proven live; stacked on section B |
 | D: three live runs | | **on hold**: the owner decided on 25 December 2026 to spend nothing for now, so the live loop stays unproven |
 | Free hardening: H2, rest of H13, safe text in the UI | `section-d-free-hardening` | done; stacked on section C |
+| Claude Code as worker and reviewer, on the owner's plan | `claude-code-live` | done with a stand-in for the command, not proven live; stacked on the hardening branch |
 | E: ten tasks, agent alone against ACP | | needs the owner's approval of tasks and budget |
 | Full UI | | only after the owner has seen E |
 
@@ -67,6 +68,32 @@ the owner checks in once or twice a day.
 | Reviewer choice | `tests/e2e/reviewer.e2e.ts`, `fresh-agent.test.ts` |
 | CLI and page | `tests/integration/dev-cli-queue.test.ts`, `apps/acp-ui/tests/check-in.test.ts`; the page was also checked by hand in a browser with a stub stack |
 
+## Claude Code
+
+| Part | Test |
+|---|---|
+| Permissions, clean environment, sign-in, plan limit, extra usage, cancel, time limit, restart, usage | `packages/adapter-claude-code/src/__tests__/claude-code.test.ts` |
+| Fix cycle, answers, cancel, plan pause and review in the real loop | `tests/e2e/claude-code.e2e.ts` |
+
+- **Checked by hand** on 25 December 2026 with the real `claude` 2.1.302, a local stand-in for the API, a dummy key and
+  an empty settings folder, so without an account: file tools worked inside the run's folder; the shell, other
+  folders, `.git` and `.claude` were refused; resuming kept the context; the reviewer had no write tool and gave a
+  structured verdict; a session with an API key was ended.
+- **Permissions:** `--restricted` with `dontAsk` and named file tools. Claude has no shell, because a test command runs
+  code that Claude can change, which would undo every other limit. ACP runs the tests and sends back the failures.
+- **Billing:** ACP removes all Anthropic and Claude variables from the command's environment, requires a claude.ai
+  sign-in, and ends a session that reports an API key. Whether usage credits (paid extra usage) are turned on is only reported near the
+  limit, so turn them off on claude.ai to be sure that nothing is billed.
+- **Money limits** count Claude Code as $0. The number of calls and the tokens still count towards a run's budget. The
+  usage record notes what the API would have charged.
+- **Plan limit:** the run pauses until the reset time, and no other Claude Code call starts meanwhile. Without a known reset
+  time ACP tries again after 30 minutes. The run's time limit starts anew after the pause.
+- **Restart:** a separate small process runs the command and reports through files, so a restart of ACP's worker does not
+  end the work. If that process is lost too, ACP continues the session, at most twice per request.
+- **Test changed with the behaviour:** `a16-async-scaffold-checks.test.ts` checks `ACP_SCAFFOLD_CLI_ASYNC=false` with
+  Aider instead of Claude Code, which now always runs in the background.
+- **The reviewer** does not load `CLAUDE.md`, because the worker could have written instructions for it there.
+
 ## Decisions and notes
 
 - **Redis:** WSL relays `127.0.0.1` to Windows, so no wider listener or password is
@@ -83,7 +110,7 @@ the owner checks in once or twice a day.
 - **`ACP_CONFIG_DIR`** overrides the config folder. Relative paths start at the project root.
 - **Found on the way:** real GitHub check events could never be matched to a run, because
   only issue text was searched. Pull requests are now linked to runs in Redis.
-- **Known limit:** the command-line adapters (Aider, Claude Code, Gemini CLI, Continue) keep
+- **Known limit:** the command-line adapters Aider, Gemini CLI and Continue keep
   their run records in memory, so a second evaluation of the same run cannot read them. They
   stay experimental.
 - **Perplexity API:** its documentation says support for Sonar chat completions ended on
