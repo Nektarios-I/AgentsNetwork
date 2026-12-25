@@ -155,10 +155,10 @@ the owner checks in once or twice a day.
   machine can still use them.
 - **Text of agents** is escaped on the attention, runs and run pages (`pages-escape.test.ts` runs the
   pages' own scripts). The other pages show only local configuration.
-- **CI ran no end-to-end tests until 25 December 2026.** The job called a script that only defined
-  functions, so it passed without doing anything. Earlier green `e2e` checks prove nothing; the
-  end-to-end results of sections A to C come from local runs. `run-pnpm.test.ts` guards the script.
 - **Deployment files:** the Helm chart was changed but not rendered, because Helm is not installed here.
 - **Tests changed with the behaviour in section B:** `review-loop.e2e.ts` lets its stand-in
   worker edit the run's folder instead of the shared one, and one test in
   `control-runs.e2e.ts` fails every delivery of a job, because single failures are now retried.
+- **CI ran no end-to-end tests until 25 December 2026.** The job called a script that only defined
+  functions, so it passed without doing anything. Earlier green `e2e` checks prove nothing.
+  `run-pnpm.test.ts` guards the script.
