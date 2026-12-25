@@ -68,7 +68,9 @@ Version 0.2.0 (milestone A22), under active development. The full loop is tested
 - Only the Cursor adapter is supported. The other adapters are experimental.
 - Cancelling asks the agent to stop and shows whether it did. This is not yet proven with live Cursor, and GitHub Copilot cannot be stopped from ACP.
 - Approval constraints are refused, because nothing runs after an approval.
-- Budget limits, retries and some GitHub webhook cases are incomplete.
+- The daily spending limit counts an estimate for Cursor, which reports no cost. Set a limit in your provider accounts too.
+- Each run gets its own Git worktree and branch. This separates changes but is not a sandbox: agents can use the shell and the network.
+- Some GitHub webhook cases are incomplete.
 - The API and panel have no login, so keep them on your own machine.
 
 Known defects are tracked openly in [docs/STABILISATION.md](docs/STABILISATION.md).

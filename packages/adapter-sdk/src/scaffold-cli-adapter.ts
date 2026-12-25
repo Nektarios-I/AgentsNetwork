@@ -246,7 +246,7 @@ export class ScaffoldCliAdapter implements AgentAdapter {
       throw new Error(`${this.options.adapterId} live mode requires a CLI command.`);
     }
 
-    const cwd = this.options.workspaceRoot ?? process.cwd();
+    const cwd = context.workspace_path ?? this.options.workspaceRoot ?? process.cwd();
     const args = this.options.buildArgs(context);
     const artifactRoot = this.options.artifactRoot ?? join(process.cwd(), ".acp", "artifacts");
     const artifactDir = await ensureArtifactDir(artifactRoot, this.options.adapterId);

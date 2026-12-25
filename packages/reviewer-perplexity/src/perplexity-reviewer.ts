@@ -28,6 +28,26 @@ export interface ReviewOutcome {
   usage?: ProviderUsageSnippet;
   /** Paid calls made for this decision. */
   request_count?: number;
+  /** The provider was busy or did not answer; the same review may succeed later. */
+  temporary?: boolean;
+}
+
+export interface ReviewOptions {
+  /** Runs before each paid request. What it throws ends the review. */
+  before_request?: () => Promise<void>;
+}
+
+class ProviderRequestError extends Error {
+  readonly temporary: boolean;
+  /** The provider refused the request, so it was not billed. */
+  readonly refused: boolean;
+
+  constructor(message: string, kind: { temporary: boolean; refused: boolean }, cause?: unknown) {
+    super(message, { cause });
+    this.name = "ProviderRequestError";
+    this.temporary = kind.temporary;
+    this.refused = kind.refused;
+  }
 }
 
 /** The parts of an Agent API response that are used here. */
@@ -92,17 +112,30 @@ export class PerplexityReviewer {
     return buildReviewerPrompt({ request, evidence, policy });
   }
 
-  /** Never throws: a review that cannot be obtained becomes a question for a person. */
-  async review(request: ReviewRequest, evidence: EvidenceBundle, policy: PolicyConfig): Promise<ReviewOutcome> {
+  /** A review that cannot be obtained becomes a question for a person, not an error. */
+  async review(
+    request: ReviewRequest,
+    evidence: EvidenceBundle,
+    policy: PolicyConfig,
+    options: ReviewOptions = {}
+  ): Promise<ReviewOutcome> {
     const prompt = this.buildPrompt(request, evidence, policy);
     const evidence_refs = [request.evidenceBundleId, ...evidence.references];
     let usage: ProviderUsageSnippet | undefined;
     let request_count = 0;
     let problem = "";
+    let temporary = false;
+    let stopped: unknown;
 
     try {
       while (request_count < MAX_ATTEMPTS) {
         const correction = problem ? `\n\nYour previous answer was not usable: ${problem}\nAnswer again as specified.` : "";
+        try {
+          await options.before_request?.();
+        } catch (error) {
+          stopped = error;
+          throw error;
+        }
         request_count += 1;
         const response = await this.send(prompt + correction);
         usage = addUsage(usage, response, this.model);
@@ -127,10 +160,18 @@ export class PerplexityReviewer {
 
       problem = `The reviewer gave no valid verdict in ${MAX_ATTEMPTS} attempts: ${problem}`;
     } catch (error) {
+      if (error === stopped) {
+        throw error;
+      }
       problem = error instanceof Error ? error.message : String(error);
+      if (error instanceof ProviderRequestError) {
+        temporary = error.temporary;
+        request_count -= error.refused ? 1 : 0;
+      }
     }
 
     return {
+      temporary,
       decision: normalizeDecision({
         verdict: "escalate",
         severity: "high",
@@ -177,13 +218,20 @@ export class PerplexityReviewer {
 
       if (!response.ok) {
         const body = (await response.text()).slice(0, 500);
-        throw new Error(`Perplexity review request failed (${response.status}): ${body}`);
+        throw new ProviderRequestError(`Perplexity review request failed (${response.status}): ${body}`, {
+          temporary: response.status === 429 || response.status >= 500,
+          refused: true
+        });
       }
 
       return AgentResponseSchema.parse(await response.json());
     } catch (error) {
       if (error instanceof Error && error.name === "TimeoutError") {
-        throw new Error(`Perplexity did not answer within ${timeout_ms} ms.`, { cause: error });
+        throw new ProviderRequestError(`Perplexity did not answer within ${timeout_ms} ms.`, { temporary: true, refused: false }, error);
+      }
+      if (error instanceof TypeError) {
+        // fetch reports connection problems this way.
+        throw new ProviderRequestError(`Perplexity could not be reached: ${error.message}`, { temporary: true, refused: false }, error);
       }
       throw error;
     }

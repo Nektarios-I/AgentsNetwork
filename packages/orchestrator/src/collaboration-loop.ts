@@ -18,8 +18,9 @@ export function empty_collaboration_summary(): CollaborationSummary {
 export function detect_non_progress(
   collaboration: CollaborationSummary,
   decision: ReviewDecision,
-  policy: PolicyConfig
-): { non_progress: boolean; identical_blocking_streak: number; fingerprint: string } {
+  policy: PolicyConfig,
+  evidence_hash?: string
+): { non_progress: boolean; identical_blocking_streak: number; unchanged_cycles: number; fingerprint: string } {
   const collab_policy = resolve_collaboration_policy(policy);
   const fingerprint = blocking_fingerprint(decision);
   const remediate_like =
@@ -28,7 +29,7 @@ export function detect_non_progress(
     decision.verdict === "insufficient_evidence";
 
   if (!remediate_like) {
-    return { non_progress: false, identical_blocking_streak: 0, fingerprint };
+    return { non_progress: false, identical_blocking_streak: 0, unchanged_cycles: 0, fingerprint };
   }
 
   const prior = collaboration.prior_blocking_fingerprints;
@@ -36,9 +37,20 @@ export function detect_non_progress(
   const streak =
     last && last === fingerprint ? (collaboration.identical_blocking_streak || 1) + 1 : 1;
 
+  // Reviewers word the same problem differently, but the same change stays the same change.
+  // The list is emptied when the user answers, like the other counts.
+  const earlier = prior.length > 0 ? collaboration.cycles.slice(-prior.length) : [];
+  let unchanged_cycles = 0;
+  while (evidence_hash && earlier[earlier.length - 1 - unchanged_cycles]?.evidence_hash === evidence_hash) {
+    unchanged_cycles += 1;
+  }
+
   return {
-    non_progress: streak >= collab_policy.max_identical_blocking_cycles,
+    non_progress:
+      streak >= collab_policy.max_identical_blocking_cycles ||
+      unchanged_cycles + 1 >= collab_policy.max_identical_blocking_cycles,
     identical_blocking_streak: streak,
+    unchanged_cycles,
     fingerprint
   };
 }

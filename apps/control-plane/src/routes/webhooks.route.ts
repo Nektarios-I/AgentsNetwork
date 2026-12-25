@@ -119,7 +119,7 @@ async function replayStoredDelivery(
   }
 
   const projection = await dependencies.runProjectionStore.findByRunId(delivery.runId);
-  const task = projection ? dependencies.taskRepository.findById(projection.run.taskId) : undefined;
+  const task = projection?.task;
 
   await enqueueCursorWebhook(dependencies, {
     runId: delivery.runId,
@@ -358,7 +358,7 @@ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: Depen
     }
 
     const projection = await dependencies.runProjectionStore.findByRunId(normalized.runId);
-    const task = projection ? dependencies.taskRepository.findById(projection.run.taskId) : undefined;
+    const task = projection?.task;
 
     await enqueueCursorWebhook(dependencies, {
       runId: normalized.runId,

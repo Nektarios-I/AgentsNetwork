@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { Task } from "../../../packages/contracts/src/index.ts";
@@ -56,11 +56,15 @@ export interface Loop {
   verdicts: unknown[];
   prompts: string[];
   /** Runs before each answer of the replaced reviewer. */
-  hooks: { before_review?: () => Promise<unknown> | void };
+  hooks: {
+    before_review?: () => Promise<unknown> | void;
+    /** HTTP status of the next answers; then 200 again. */
+    review_errors?: number[];
+  };
   submit(overrides?: Partial<Task>): Promise<string>;
   /** Processes one job of a queue, as BullMQ would deliver it. */
-  deliver(queue: string, data: Record<string, unknown>): Promise<Json>;
-  /** Processes every waiting and delayed job until none is left. */
+  deliver(queue: string, data: Record<string, unknown>, delivery?: { attemptsMade: number; attempts: number }): Promise<Json>;
+  /** Processes every job until none is left, with retries as BullMQ does. Jobs for another day stay. */
   drain(max_jobs?: number): Promise<number>;
   run(run_id: string): Promise<RunProjection>;
   post(url: string, payload?: object): Promise<{ status: number; body: Json }>;
@@ -87,6 +91,11 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
     request.on("end", async () => {
       prompts.push(JSON.parse(raw).input);
       await hooks.before_review?.();
+      const failure = hooks.review_errors?.shift();
+      if (failure) {
+        response.writeHead(failure).end("busy");
+        return;
+      }
       response.writeHead(200, { "content-type": "application/json" });
       const content = [{ type: "output_text", text: JSON.stringify(verdicts.shift()) }];
       const usage = { input_tokens: 90, output_tokens: 10, total_tokens: 100, cost: { total_cost: 0.01 } };
@@ -105,6 +114,8 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
     ACP_GITHUB_TOKEN: "",
     ACP_GITHUB_WEBHOOK_SECRET: "",
     ACP_GITHUB_WEBHOOK_ALLOW_UNSIGNED: "true",
+    ACP_WORKER_CALL_ESTIMATE_USD: "0.5",
+    ACP_REVIEW_CALL_ESTIMATE_USD: "0.05",
     ...env
   };
   for (const [name, value] of Object.entries(settings)) {
@@ -119,9 +130,10 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
   await app.ready();
   const records = new AdapterRunRecordStore(redis);
 
-  const deliver: Loop["deliver"] = async (queue, data) => {
+  const deliver: Loop["deliver"] = async (queue, data, delivery) => {
     const entry = queueProcessors.find((candidate) => candidate.name === queue)!;
-    return entry.process({ id: `test-${randomUUID()}`, data } as never, deps.runProjectionStore, records, redis, silent);
+    const job = { id: `test-${randomUUID()}`, data, attemptsMade: delivery?.attemptsMade ?? 0, opts: { attempts: delivery?.attempts ?? 1 } };
+    return entry.process(job as never, deps.runProjectionStore, records, redis, silent);
   };
 
   return {
@@ -157,13 +169,22 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
       for (;;) {
         let found = false;
         for (const entry of queueProcessors) {
-          const [job] = await entry.queue(redis).getJobs(["waiting", "delayed", "prioritized"], 0, 0, true);
+          const jobs = await entry.queue(redis).getJobs(["waiting", "delayed", "prioritized"], 0, 20, true);
+          const job = jobs.find(({ opts }) => (opts.delay ?? 0) < 600_000);
           if (!job) {
             continue;
           }
           found = true;
           await job.remove();
-          await deliver(entry.name, job.data as never);
+          const attempts = Math.max(1, job.opts.attempts ?? 1);
+          for (let attemptsMade = 0; attemptsMade < attempts; attemptsMade += 1) {
+            try {
+              await deliver(entry.name, job.data as never, { attemptsMade, attempts });
+              break;
+            } catch {
+              // BullMQ would wait and deliver it again.
+            }
+          }
           if (++handled >= max_jobs) {
             throw new Error(`More than ${max_jobs} jobs ran; the loop does not end.`);
           }
@@ -193,7 +214,9 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
       redis.disconnect();
       server.closeAllConnections();
       server.close();
-      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      for (const folder of [root, join(tmpdir(), ".acp-worktrees", basename(root))]) {
+        rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      }
     }
   };
 }
