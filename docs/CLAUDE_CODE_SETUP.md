@@ -1,7 +1,8 @@
 # Claude Code setup
 
 ACP can use Claude Code as the worker, as the reviewer, or as both. It uses your claude.ai plan, not an API key.
-**This is tested with a stand-in for the command. No live run has been completed yet.**
+**Three small live runs were completed on 25 December 2026** on Windows with Claude Code 2.1.302. The pause at the plan
+limit is tested with a stand-in only.
 
 ## Before you start
 
