@@ -1,72 +1,45 @@
-# Agent Control Plane (ACP)
+<div align="center">
 
-ACP runs a coding agent and a separate reviewer in a loop: the agent changes the code, ACP collects the diff and test results, the reviewer judges them, and nothing risky finishes without a person.
+# Agent Control Plane
 
-![Run list with three completed runs and one waiting for approval](docs/images/runs-desktop.png)
+**One AI agent writes the code. A second one reviews it. Policy decides, and a person signs off on anything risky.**
 
-*Sample tasks in stub mode. The high-risk run is waiting for a person; `invoice-rounding` went through one fix cycle.*
+<a href="https://github.com/Nektarios-I/AgentsNetwork/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Nektarios-I/AgentsNetwork/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+<img alt="TypeScript: Node 24+" src="https://img.shields.io/badge/TypeScript-Node%2024%2B-3178C6?style=flat-square&logo=typescript&logoColor=white">
+<img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-1a7f37?style=flat-square">
 
-## Why I built it
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Status](#status) · [Docs](docs/architecture.md)
 
-I was copying work between a coding agent and a second model that checked it. ACP automates that hand-off and adds what the manual version lacked: written rules, evidence for each decision, and a point where a person has to say yes.
+</div>
 
-## Status
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img alt="A task goes through a queue to a coding agent. Evidence goes to a reviewer, and the policy engine completes the run, returns it for a fix, or asks a person." src="docs/images/architecture-light.svg" width="100%">
+</picture>
 
-Version 0.2.0 (milestone A22), under active stabilisation. **The loop is tested end to end with stand-ins for the paid services. It has not yet been proven against the live Cursor and Perplexity services.** See [Limitations](#limitations).
+## Why
 
-## Architecture
+Coding agents say "done" when they are not. ACP does not take the agent's word for it: it compares the workspace before and after, runs your tests itself, and gives that evidence to a separate reviewer.
 
-```mermaid
-flowchart LR
-  CLI[CLI] --> CP
-  UI[Operator UI] --> CP
-  GH[GitHub webhooks] --> CP
-  CP[Control plane<br/>Fastify API] --> Q[(Redis<br/>BullMQ queues and state)]
-  Q --> W[Worker service]
-  W --> A[Agent adapter<br/>Cursor]
-  A --> E[Evidence<br/>diff, tests, checks]
-  E --> R[Reviewer<br/>Perplexity]
-  R --> P[Policy engine]
-  P -->|fix needed| A
-  P -->|risky or unclear| H[Person]
-  P -->|approved| D[Completed]
-```
+- **Evidence, not claims.** Every decision rests on the real diff and the real test result.
+- **Automatic fix cycles.** Review findings go back to the agent until the work passes or needs a person.
+- **Human approval built in.** High-risk and critical tasks always wait for a person. A failed run can never be approved.
+- **Full history.** Every step is stored as an event, so you can see why a run ended the way it did.
 
-| Folder | Contents |
-|---|---|
-| `apps/control-plane` | HTTP API and webhooks |
-| `apps/worker` | Runs tasks, polls agents, calls the reviewer |
-| `apps/acp-ui` | Local operator panel |
-| `packages/contracts` | Shared schemas (Zod) |
-| `packages/policy-engine`, `packages/orchestrator` | Decide what happens next |
-| `packages/evidence` | Diff, test results, secret redaction |
-| `packages/adapter-*` | One package per coding agent |
-| `config/policies` | Review rules in YAML |
-| `deploy`, `docker` | Helm chart, Kubernetes manifests, images |
-
-## How a run works
-
-1. You submit a task with an objective, a risk level and a policy.
-2. The worker sends it to the coding agent.
-3. ACP compares the workspace before and after, and runs your test command.
-4. The reviewer gets the diff and test result and returns a structured verdict.
-5. The policy decides: complete, send the findings back for a fix, or ask a person.
-6. Every step is stored as an event, so you can see why a run ended as it did.
-
-A failed agent run cannot be approved, and high-risk or critical tasks always need a person.
+![A high-risk run waiting for a person's decision](docs/images/attention-desktop.png)
 
 ## Quick start
 
-You need Node.js 24 or 25 and Redis. On Windows, Redis runs in WSL; Docker Compose also works. No API keys are needed: without them ACP uses stubs.
+Needs Node.js 24 or 25 and Redis (WSL or Docker on Windows). No API keys: without them, ACP uses built-in stand-ins.
 
 ```bash
 git clone https://github.com/Nektarios-I/AgentsNetwork.git
 cd AgentsNetwork
-node scripts/bootstrap.mjs      # installs, creates .env, runs checks
-node scripts/dev.mjs            # starts Redis if needed, the API and the worker
+node scripts/bootstrap.mjs      # install, create .env, run checks
+node scripts/dev.mjs            # start the API and worker
 ```
 
-In a second terminal:
+Then, in a second terminal:
 
 ```bash
 node scripts/dev-cli.mjs task submit --objective "smoke test"
@@ -74,50 +47,36 @@ node scripts/dev-cli.mjs run list
 pnpm -F acp-ui dev              # http://127.0.0.1:3080/stack.html
 ```
 
-`node scripts/dev-down.mjs` stops it. More in [SETUP.md](SETUP.md), [DEVELOPMENT.md](DEVELOPMENT.md) and [DEPLOYMENT.md](DEPLOYMENT.md). Settings are described in [.env.example](.env.example).
+Stop everything with `node scripts/dev-down.mjs`. Details: [setup](SETUP.md) · [development](DEVELOPMENT.md) · [deployment](DEPLOYMENT.md).
 
-## Screenshots
+## How it works
 
-| Approval needed | Run detail |
+| Part | Job |
 |---|---|
-| ![Approval form for a high-risk run](docs/images/attention-desktop.png) | ![Run detail after one fix cycle](docs/images/run-detail-desktop.png) |
+| [`apps/control-plane`](apps/control-plane) | HTTP API and GitHub webhooks |
+| [`apps/worker`](apps/worker) | Runs the loop: agent, evidence, review, decision |
+| [`apps/acp-ui`](apps/acp-ui) | Local operator panel |
+| [`packages/policy-engine`](packages/policy-engine) | Turns verdict and risk into the next step |
+| [`packages/evidence`](packages/evidence) | Collects diffs and test results, redacts secrets |
+| [`packages/contracts`](packages/contracts) | Shared Zod schemas |
+| [`config/policies`](config/policies) | Review rules in YAML |
 
-<p>
-  <img src="docs/images/run-waiting-mobile.png" alt="A waiting run on a phone" width="260">
-  <img src="docs/images/attention-mobile.png" alt="Approval form on a phone" width="260">
-</p>
+## Status
 
-## Testing
+Version 0.2.0 (milestone A22), under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, **but the coding agent and review service are replaced by stand-ins. It is not yet proven with live Cursor and Perplexity accounts.**
 
-```bash
-pnpm lint
-pnpm typecheck
-pnpm test        # unit, contract and integration tests
-pnpm test:e2e    # real API, worker and throwaway Redis
-pnpm smoke
-```
-
-CI runs on every pull request. The end-to-end loop test uses a real Git workspace, a real test command, real Redis and the real reviewer client. Only the coding agent and the review service are replaced.
-
-## Limitations
-
-- Not proven with live Cursor or Perplexity accounts.
-- Cancelling asks the agent to stop and shows whether it did. GitHub Copilot cannot be stopped from ACP, and cancelling is not yet proven against live Cursor.
+- Only the Cursor adapter is supported. The other adapters are experimental.
+- Cancelling asks the agent to stop and shows whether it did. This is not yet proven with live Cursor, and GitHub Copilot cannot be stopped from ACP.
 - Approval constraints are refused, because nothing runs after an approval.
 - The daily spending limit counts an estimate for Cursor, which reports no cost. Set a limit in your provider accounts too.
 - Each run gets its own Git worktree and branch. This separates changes but is not a sandbox: agents can use the shell and the network.
-- Some GitHub webhook cases are incomplete.
-- Only the Cursor adapter is supported. Aider, Claude Code, Continue, Copilot and Gemini CLI are experimental.
-- The API and UI have no login. Keep them on your own machine.
 - The task queue, the pull requests it opens and the review by a fresh Cursor agent are tested with stand-ins only.
 - Agents can change files that acceptance commands run, unless you list them as protected.
+- Some GitHub webhook cases are incomplete.
+- The API and panel have no login, so keep them on your own machine.
 
-[docs/STABILISATION.md](docs/STABILISATION.md) lists every known defect, its status and its test.
-
-## How it was made
-
-I set the goals, rules and priorities, and reviewed the results. Most of the code was written with AI coding agents (GitHub Copilot, Cursor and Claude) working under my direction. The milestone plans they worked from are kept in [docs/planning](docs/planning/README.md).
+Known defects are tracked openly in [docs/STABILISATION.md](docs/STABILISATION.md).
 
 ## License
 
-[MIT](LICENSE) for the code in this repository. Dependencies keep their own licences; the optional `@cursor/sdk` package is proprietary to its publisher and is installed from npm, not included here.
+[MIT](LICENSE). Designed and directed by [Nektarios Ioannou](https://github.com/Nektarios-I); most of the code was written with AI coding agents.
