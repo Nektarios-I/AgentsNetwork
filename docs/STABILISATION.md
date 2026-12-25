@@ -128,3 +128,6 @@ the owner checks in once or twice a day.
 - **Tests changed with the behaviour in section B:** `review-loop.e2e.ts` lets its stand-in
   worker edit the run's folder instead of the shared one, and one test in
   `control-runs.e2e.ts` fails every delivery of a job, because single failures are now retried.
+- **CI ran no end-to-end tests until 25 December 2026.** The job called a script that only defined
+  functions, so it passed without doing anything. Earlier green `e2e` checks prove nothing.
+  `run-pnpm.test.ts` guards the script.
