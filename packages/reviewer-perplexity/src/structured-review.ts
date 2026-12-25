@@ -67,8 +67,10 @@ function add_usage(
     model: usage.model,
     input_tokens: add(total?.input_tokens, usage.input_tokens),
     output_tokens: add(total?.output_tokens, usage.output_tokens),
+    cached_tokens: add(total?.cached_tokens, usage.cached_tokens),
     total_tokens: add(total?.total_tokens, usage.total_tokens),
-    cost_usd: add(total?.cost_usd, usage.cost_usd)
+    cost_usd: add(total?.cost_usd, usage.cost_usd),
+    notes: usage.notes
   };
 }
 

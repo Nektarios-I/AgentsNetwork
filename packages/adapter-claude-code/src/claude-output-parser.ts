@@ -39,7 +39,8 @@ interface RateLimitInfo {
   resetsAt?: number;
   errorCode?: string;
   overageEnabled?: boolean;
-  /** Not in the documentation; read in case it is sent. */
+  /** Not in the documentation, but sent by 2.1.302. */
+  overageStatus?: string;
   isUsingOverage?: boolean;
 }
 
@@ -78,7 +79,8 @@ export function must_stop(message: ClaudeMessage): StopReason | undefined {
     return { kind: "api_key" };
   }
   const info = message.rate_limit_info;
-  if (info?.isUsingOverage || (info?.status === "allowed_warning" && info.overageEnabled)) {
+  const credits_follow = info?.overageEnabled || info?.overageStatus === "allowed";
+  if (info?.isUsingOverage || (info?.status === "allowed_warning" && credits_follow)) {
     return { kind: "usage_credits", resets_at: info.resetsAt && info.resetsAt * 1000 };
   }
   return undefined;
@@ -118,6 +120,7 @@ export function usage_since(totals: SessionTotals | undefined, before?: SessionT
   const input_tokens = since((value) => value.input_tokens);
   const output_tokens = since((value) => value.output_tokens);
   const cached_tokens = since((value) => value.cached_tokens);
+  const price = since((value) => value.api_price_usd);
   return {
     input_tokens,
     output_tokens,
@@ -125,7 +128,7 @@ export function usage_since(totals: SessionTotals | undefined, before?: SessionT
     total_tokens: input_tokens + output_tokens + cached_tokens,
     cost_usd: 0,
     model: totals.model,
-    notes: `Covered by the Claude plan. The API would have charged about $${since((value) => value.api_price_usd).toFixed(2)}.`
+    notes: `Covered by the Claude plan. The API would have charged ${price < 0.01 ? "less than $0.01" : `about $${price.toFixed(2)}`}.`
   };
 }
 

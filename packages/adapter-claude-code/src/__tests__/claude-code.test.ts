@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ExecutionContext } from "@acp/contracts";
 import { ClaudeCodeAdapter, type ClaudeRunRecord } from "../claude-code.adapter.ts";
+import { usage_since } from "../claude-output-parser.ts";
 import { ask_fresh_session, ClaudeLimitError } from "../fresh-session.ts";
 import { create_fake_claude, flag, limit_reached } from "./fake-claude.ts";
 
@@ -131,7 +132,9 @@ it("pauses at the plan limit and continues the session after the reset", async (
 
 it.each([
   ["is being used", { isUsingOverage: true }],
-  ["would be used next", { status: "allowed_warning", overageEnabled: true }]
+  ["would be used next", { status: "allowed_warning", overageEnabled: true }],
+  // As a real session reports it (2.1.302).
+  ["would be used next, by its status", { status: "allowed_warning", overageStatus: "allowed", isUsingOverage: false }]
 ])("stops before more is billed when extra usage %s", async (_name, info) => {
   const resetsAt = Math.ceil(Date.now() / 1000) + 3_600;
   fake.next({ messages: [{ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt, ...info } }], delay_ms: 60_000 });
@@ -229,3 +232,8 @@ it("tells a reached limit apart from a failed review, and stops at the time limi
   await expect(ask(1_500)).rejects.toThrow(/time limit/);
   expect(fake.finished()).toBe(1);
 }, 30_000);
+
+it("does not call a small amount nothing", () => {
+  const totals = { input_tokens: 1, output_tokens: 1, cached_tokens: 0, api_price_usd: 0.0033 };
+  expect(usage_since(totals)!.notes).toContain("less than $0.01");
+});

@@ -824,10 +824,11 @@ export async function processRunTask(
           duration_ms: Date.now() - review_started,
           request_count,
           snippet: {
-            source: "unavailable",
-            estimation_confidence: "none",
-            notes: "Reviewer did not return usage.",
-            ...reported,
+            ...(reported ?? {
+              source: "unavailable" as const,
+              estimation_confidence: "none" as const,
+              notes: "Reviewer did not return usage."
+            }),
             model: reported?.model ?? integration.reviewer.model,
             ...(paid_review && !cost_known
               ? {

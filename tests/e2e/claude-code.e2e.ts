@@ -133,7 +133,8 @@ it("lets a fresh, read-only Claude session review each version", async () => {
   expect(review!.cwd).not.toBe(worker!.cwd);
   expect(review!.prompt).toContain("skeptical code reviewer");
   const reviews = (await usage(run_id)).filter(({ tool }) => tool === "reviewer");
-  expect(reviews[0]).toMatchObject({ provider: "claude-code", cost_usd: 0, output_tokens: 5 });
+  expect(reviews[0]).toMatchObject({ provider: "claude-code", cost_usd: 0, output_tokens: 5, cached_tokens: 80 });
+  expect(reviews[0]!.notes).toContain("plan");
 }, 60_000);
 
 it("repeats the review after the plan limit instead of asking me", async () => {
