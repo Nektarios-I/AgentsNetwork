@@ -14,7 +14,6 @@ const ADAPTER_PACKAGES: Record<string, string> = {
 
 const SCAFFOLD_ADAPTER_EXPORTS: Record<string, string> = {
   aider: "AiderAdapter",
-  "claude-code": "ClaudeCodeAdapter",
   "gemini-cli": "GeminiCliAdapter",
   continue: "ContinueAdapter"
 };
@@ -24,7 +23,6 @@ const SCAFFOLD_CONFIG_KEYS: Record<
   Exclude<keyof ResolvedIntegrationConfiguration["scaffold"], "asyncEnabled">
 > = {
   aider: "aider",
-  "claude-code": "claudeCode",
   "gemini-cli": "geminiCli",
   continue: "continue"
 };
@@ -92,6 +90,25 @@ export async function resolveWorkerAdapter(
       runtime: integration.cursor.runtime,
       workspaceRoot: integration.cursor.workspaceRoot,
       autoCreatePr: integration.cursor.autoCreatePr,
+      recordStore: options.adapterRunRecordStore
+    });
+
+    return { adapter, manifest: adapter.manifest() };
+  }
+
+  if (adapterId === "claude-code") {
+    const ClaudeCodeAdapter = module.ClaudeCodeAdapter as new (options: {
+      mode: "live" | "stub";
+      command?: string;
+      model?: string;
+      workspaceRoot?: string;
+      timeLimitMs?: number;
+      recordStore?: AdapterRunRecordStore;
+    }) => AgentAdapter;
+
+    const adapter = new ClaudeCodeAdapter({
+      ...integration.scaffold.claudeCode,
+      timeLimitMs: integration.limits.runTimeMs,
       recordStore: options.adapterRunRecordStore
     });
 

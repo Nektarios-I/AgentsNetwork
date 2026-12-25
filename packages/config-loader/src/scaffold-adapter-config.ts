@@ -9,7 +9,8 @@ export interface ScaffoldAdapterIntegrationConfig {
 }
 
 export interface ScaffoldAdaptersConfiguration {
-  claudeCode: ScaffoldAdapterIntegrationConfig;
+  /** `model`: the default of Claude Code when it is missing. */
+  claudeCode: ScaffoldAdapterIntegrationConfig & { model?: string };
   geminiCli: ScaffoldAdapterIntegrationConfig;
   continue: ScaffoldAdapterIntegrationConfig;
   aider: ScaffoldAdapterIntegrationConfig;
@@ -49,7 +50,10 @@ export function resolveScaffoldAdaptersConfiguration(
     cwd;
 
   return {
-    claudeCode: resolveScaffoldAdapter(env, "ACP_CLAUDE_CODE_CLI_COMMAND", workspaceRoot),
+    claudeCode: {
+      ...resolveScaffoldAdapter(env, "ACP_CLAUDE_CODE_CLI_COMMAND", workspaceRoot),
+      model: env.ACP_CLAUDE_CODE_MODEL?.trim() || undefined
+    },
     geminiCli: resolveScaffoldAdapter(env, "ACP_GEMINI_CLI_COMMAND", workspaceRoot),
     continue: resolveScaffoldAdapter(env, "ACP_CONTINUE_CLI_COMMAND", workspaceRoot),
     aider: resolveScaffoldAdapter(env, "ACP_AIDER_CLI_COMMAND", workspaceRoot),

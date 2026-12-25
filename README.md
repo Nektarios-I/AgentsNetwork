@@ -63,14 +63,15 @@ Stop everything with `node scripts/dev-down.mjs`. Details: [setup](SETUP.md) · 
 
 ## Status
 
-Version 0.2.0 (milestone A22), under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, **but the coding agent and review service are replaced by stand-ins. It is not yet proven with live Cursor and Perplexity accounts.**
+Version 0.2.0 (milestone A22), under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, but with stand-ins for the coding agent and the review service. **Live, only Claude Code is proven, in three small runs. Cursor and Perplexity are not.**
 
-- Only the Cursor adapter is supported. The other adapters are experimental.
+- Claude Code has completed three small live runs in a throwaway project. Cursor has not completed one yet. The other adapters are experimental.
+- Claude Code uses your claude.ai plan and has file tools only: ACP runs the tests. See the [setup](docs/CLAUDE_CODE_SETUP.md).
 - Cancelling asks the agent to stop and shows whether it did. This is not yet proven with live Cursor, and GitHub Copilot cannot be stopped from ACP.
 - Approval constraints are refused, because nothing runs after an approval.
 - The daily spending limit counts an estimate for Cursor, which reports no cost. Set a limit in your provider accounts too.
 - Each run gets its own Git worktree and branch. This separates changes but is not a sandbox: agents can use the shell and the network.
-- The task queue, the pull requests it opens and the review by a fresh Cursor agent are tested with stand-ins only.
+- The pull requests that ACP opens and the review by a fresh Cursor agent are tested with stand-ins only.
 - Agents can change files that acceptance commands run, unless you list them as protected.
 - The API and panel refuse requests from other websites but have no login, so keep them on your own machine.
 

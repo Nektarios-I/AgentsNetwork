@@ -3,14 +3,14 @@ import type { Redis as RedisClient } from "ioredis";
 import type { Event, Run, RunState } from "@acp/contracts";
 import type { AdapterPollJobData, RunTaskJobData } from "@acp/worker-queues";
 import { createAdapterPollQueue, createRunTaskQueue } from "@acp/worker-queues";
-import type { AdapterRunRecordStore, RunProjectionStore } from "@acp/persistence";
+import { ProviderPauseStore, type AdapterRunRecordStore, type RunProjectionStore } from "@acp/persistence";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observability";
 import { resolveIntegrationConfiguration } from "@acp/config-loader";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { isTerminalAdapterStatus } from "../integration/async-adapter.ts";
 import { RunEndedError, advance_run } from "../integration/run-control.ts";
-import { settle_worker_call, type WorkerCall } from "../integration/spend-guard.ts";
+import { PlanLimitError, note_postponed, settle_worker_call, type WorkerCall } from "../integration/spend-guard.ts";
 
 /** In every other state the run does not wait for its worker, so a late poll must not touch it. */
 const POLLED_STATES: ReadonlySet<RunState> = new Set(["waiting_for_external_event", "running", "collecting_evidence"]);
@@ -213,9 +213,13 @@ async function pollAdapter(
     run: {
       ...current.run,
       state: "waiting_for_external_event",
+      phase: current.run.phase === "plan_limit" ? undefined : current.run.phase,
       updatedAt: occurredAt,
       metadata: {
         ...current.run.metadata,
+        // A pause took the time limit away.
+        deadline_at:
+          current.run.metadata.deadline_at ?? new Date(Date.now() + integration.limits.runTimeMs).toISOString(),
         adapterStatusResult: status,
         adapterPoll: {
           pollAttempt,
@@ -232,6 +236,14 @@ async function pollAdapter(
 
   const adapterPollQueue = createAdapterPollQueue(redis);
   const nextAttempt = pollAttempt + 1;
+  let delay = resolvePollDelayMs(nextAttempt);
+  if (status.paused) {
+    await new ProviderPauseStore(redis).pause(adapterId, status.paused.until);
+    const pause = new PlanLimitError(adapterId, status.paused.until, status.paused.reason);
+    await note_postponed(runProjectionStore, runId, pause);
+    delay = pause.delay_ms;
+    log.warn("run waits for the provider's plan", { until: status.paused.until });
+  }
   await adapterPollQueue.add(
     "adapter-poll",
     {
@@ -243,7 +255,7 @@ async function pollAdapter(
       pollAttempt: nextAttempt
     },
     {
-      delay: resolvePollDelayMs(nextAttempt)
+      delay
     }
   );
 

@@ -76,13 +76,13 @@ describe("A16 scaffold async CLI", () => {
 
   it("does not defer synchronous scaffold runs when async is disabled", () => {
     const integration = resolveIntegrationConfiguration({
-      ACP_CLAUDE_CODE_CLI_COMMAND: "claude",
+      ACP_AIDER_CLI_COMMAND: "aider",
       ACP_SCAFFOLD_CLI_ASYNC: "false"
     });
 
     expect(
       shouldDeferForAsyncAdapterCompletion({
-        adapterId: "claude-code",
+        adapterId: "aider",
         integration,
         status: { state: "running" },
         isRerun: false
