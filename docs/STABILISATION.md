@@ -103,3 +103,6 @@ the owner checks in once or twice a day.
 - **Cursor local runs** live inside the worker process. The adapter closed the agent right
   after starting it, which by Cursor's documentation can end the run. It now stays open until
   the run finishes. Restarting the worker therefore still loses a local run in progress.
+- **CI ran no end-to-end tests until 25 December 2026.** The job called a script that only defined
+  functions, so it passed without doing anything. Earlier green `e2e` checks prove nothing.
+  `run-pnpm.test.ts` guards the script.
