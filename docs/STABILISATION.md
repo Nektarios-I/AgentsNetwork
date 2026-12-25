@@ -26,7 +26,8 @@ the owner checks in once or twice a day.
 | A: C5, C6, H1, H6, no duplicate submissions | `section-a-control` | done; see its pull request for CI |
 | B: H4 and daily limit, H10, H11, H12, run time limit, stop after repeated failures, one worktree and branch per run | `section-b-unattended` | done; stacked on section A |
 | C: task queue, parking, pull requests with evidence, check-in summary, configurable reviewer | `section-c-outer-loop` | done with stand-ins, not proven live; stacked on section B |
-| D: three live runs | | needs the owner's repository and spending limit |
+| D: three live runs | | **on hold**: the owner decided on 25 December 2026 to spend nothing for now, so the live loop stays unproven |
+| Free hardening: H2, rest of H13, safe text in the UI | `section-d-free-hardening` | done; stacked on section C |
 | E: ten tasks, agent alone against ACP | | needs the owner's approval of tasks and budget |
 | Full UI | | only after the owner has seen E |
 
@@ -42,7 +43,7 @@ the owner checks in once or twice a day.
 | C6 | Cancel does not cancel | fixed; not proven live | `tests/e2e/control-cancel.e2e.ts`, `cursor-run-control.test.ts`, `tests/integration/adapter-cancel.test.ts` | No code called `cancel()`, polling went on, and a late approval completed a cancelled run |
 | C7 | Failed worker run can complete | fixed | `completion-gate.test.ts`, both E2E files | An approval completed a run with a failed worker; now the run fails before any test or review |
 | H1 | Webhook can revive a finished run | fixed | `tests/e2e/control-runs.e2e.ts` | A pull request event set a completed run to `running`; the run store now refuses every illegal change |
-| H2 | Merged PR queues no work | open | | |
+| H2 | Merged PR queues no work | fixed | `tests/e2e/exposure.e2e.ts` | The run only went on at the next status poll, or not at all if polling had ended; it is now evaluated at once, and once only |
 | H3 | Default policy needs GitHub checks; late checks ignored | fixed | `tests/integration/late-github-checks.test.ts`, `tests/e2e/runtime-parity.e2e.ts` | Runs asked a human at once; now they wait and resume when the check arrives, without a second review |
 | H4 | Budget limits, exhaustion action and duplicate detection | fixed | `tests/e2e/limits.e2e.ts`, `budget-policy.test.ts` | A limit of 1 allowed no review and `escalate` was ignored; worker calls were never counted. Limits are now checked before every worker and reviewer call, and a daily limit covers all runs |
 | H5 | CRLF checkout breaks E2E on Windows | fixed | `tests/integration/redis-local-parse.test.ts` | Failed with `SyntaxError: Invalid or unexpected token` before `.gitattributes`; the test now imports the real function |
@@ -53,7 +54,7 @@ the owner checks in once or twice a day.
 | H10 | Waiting runs lose their task | fixed | `tests/e2e/recovery.e2e.ts` | After a restart a Cursor webhook could not resume its run; the task now comes from the saved run |
 | H11 | Lost updates; job queued before the run is saved | fixed | `tests/e2e/recovery.e2e.ts`, `control-cancel.e2e.ts` | Atomic saves came with section A. A run whose job was lost stayed there for ever; the worker now looks for such runs every 30 seconds |
 | H12 | No retries or backoff | fixed | `tests/e2e/recovery.e2e.ts` | One 503 of the reviewer led to a question; now three attempts with growing delay. Submissions and fix requests are never repeated |
-| H13 | Network exposure and webhook signatures | partly fixed | `tests/integration/redis-local-parse.test.ts` | Redis part done: loopback only, protected mode on. Remaining: service binding, raw-body signatures, Ingress |
+| H13 | Network exposure and webhook signatures | fixed, except that there is no login | `tests/e2e/exposure.e2e.ts`, `tests/integration/a10-container-deploy.test.ts`, `redis-local-parse.test.ts` | Correctly signed webhooks got 401 when their JSON was formatted differently. Signatures now cover the original bytes, other websites get 403, container ports are local, and no Ingress is created by default. Approver names are still what the caller says |
 | N1 | Without a reviewer key, the stub reviewer approved real work | fixed | `tests/e2e/reviewer.e2e.ts` | Found in section C: a live run completed on the stub's approval. It now asks the owner and names the missing setting |
 
 ## Section C
@@ -149,8 +150,12 @@ the owner checks in once or twice a day.
 - **Fresh-context review** (`ACP_REVIEWER=cursor`): the agent gets a throwaway copy, no project or
   user settings and Cursor's sandbox. The sandbox limits shell commands; it can still read other
   files of the machine. SDK 1.0.24 cannot restrict an agent to reading. Untested against Cursor.
-- **Other websites:** the UI server and the queue refuse requests with a foreign Host or Origin.
-  Still open: other API routes without this check, and older UI pages that build HTML from agent text.
+- **Other websites:** the API and the UI refuse requests with a foreign Host or Origin, except
+  signed webhooks, `/health`, `/ready` and `/metrics`. This is not a login: any program on the
+  machine can still use them.
+- **Text of agents** is escaped on the attention, runs and run pages (`pages-escape.test.ts` runs the
+  pages' own scripts). The other pages show only local configuration.
+- **Deployment files:** the Helm chart was changed but not rendered, because Helm is not installed here.
 - **Tests changed with the behaviour in section B:** `review-loop.e2e.ts` lets its stand-in
   worker edit the run's folder instead of the shared one, and one test in
   `control-runs.e2e.ts` fails every delivery of a job, because single failures are now retried.

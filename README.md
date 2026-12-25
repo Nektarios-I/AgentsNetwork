@@ -72,8 +72,7 @@ Version 0.2.0 (milestone A22), under active development. The full loop is tested
 - Each run gets its own Git worktree and branch. This separates changes but is not a sandbox: agents can use the shell and the network.
 - The task queue, the pull requests it opens and the review by a fresh Cursor agent are tested with stand-ins only.
 - Agents can change files that acceptance commands run, unless you list them as protected.
-- Some GitHub webhook cases are incomplete.
-- The API and panel have no login, so keep them on your own machine.
+- The API and panel refuse requests from other websites but have no login, so keep them on your own machine.
 
 Known defects are tracked openly in [docs/STABILISATION.md](docs/STABILISATION.md).
 

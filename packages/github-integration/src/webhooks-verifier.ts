@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export function verifyWebhookSignature(secret: string, payload: string, signatureHeader: string | undefined): boolean {
+export function verifyWebhookSignature(secret: string, payload: string | Buffer, signatureHeader: string | undefined): boolean {
   if (!signatureHeader) {
     return false;
   }

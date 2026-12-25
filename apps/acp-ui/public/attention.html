@@ -33,7 +33,7 @@
 
   <script src="/app.js"></script>
   <script>
-    const { apiFetch, showMessage, showCommandOutput, formatJson } = window.acpUi;
+    const { esc, apiFetch, showMessage, showCommandOutput, formatJson } = window.acpUi;
     const messageEl = document.getElementById("message");
     const approvalsEl = document.getElementById("approvals");
     const humanEl = document.getElementById("human-requests");
@@ -46,18 +46,18 @@
       }
       approvalsEl.innerHTML = items.map((item) => `
         <article class="status-card">
-          <p><strong>${item.id}</strong> · risk=${item.risk_tier} · run=<a href="/run-detail.html?runId=${encodeURIComponent(item.run_id)}">${item.run_id}</a></p>
-          <p>${item.requested_human_action || item.action_proposal?.summary || ""}</p>
+          <p><strong>${esc(item.id)}</strong> · risk=${esc(item.risk_tier)} · run=<a href="/run-detail.html?runId=${encodeURIComponent(item.run_id)}">${esc(item.run_id)}</a></p>
+          <p>${esc(item.requested_human_action || item.action_proposal?.summary || "")}</p>
           <label>Decision
-            <select data-approval-decision="${item.id}">
+            <select data-approval-decision="${esc(item.id)}">
               <option value="approve">approve</option>
               <option value="request_changes">request_changes</option>
               <option value="reject">reject</option>
               <option value="cancel">cancel</option>
             </select>
           </label>
-          <label>Comment <input type="text" data-approval-comment="${item.id}"></label>
-          <button type="button" data-approve="${item.id}">Decide</button>
+          <label>Comment <input type="text" data-approval-comment="${esc(item.id)}"></label>
+          <button type="button" data-approve="${esc(item.id)}">Decide</button>
         </article>
       `).join("");
 
@@ -89,21 +89,21 @@
       }
       humanEl.innerHTML = items.map((item) => `
         <article class="status-card">
-          <p><strong>${item.id}</strong> · ${item.kind} · run=<a href="/run-detail.html?runId=${encodeURIComponent(item.run_id)}">${item.run_id}</a></p>
-          <p>${item.question || item.instructions || item.context_summary || ""}</p>
+          <p><strong>${esc(item.id)}</strong> · ${esc(item.kind)} · run=<a href="/run-detail.html?runId=${encodeURIComponent(item.run_id)}">${esc(item.run_id)}</a></p>
+          <p>${esc(item.question || item.instructions || item.context_summary || "")}</p>
           <p class="message message-info">Do not paste secrets here. Use secret_ref / attestation only.</p>
           <label>Action
-            <select data-human-action="${item.id}">
+            <select data-human-action="${esc(item.id)}">
               <option value="answer">answer</option>
               <option value="complete_manual">complete_manual</option>
               <option value="defer">defer</option>
               <option value="reject">reject</option>
             </select>
           </label>
-          <label>Answer <input type="text" data-human-answer="${item.id}"></label>
-          <label>Secret ref <input type="text" data-human-secret-ref="${item.id}" placeholder="ACP_EXAMPLE_API_KEY"></label>
-          <label>Attestation <input type="text" data-human-attestation="${item.id}"></label>
-          <button type="button" data-respond="${item.id}">Respond</button>
+          <label>Answer <input type="text" data-human-answer="${esc(item.id)}"></label>
+          <label>Secret ref <input type="text" data-human-secret-ref="${esc(item.id)}" placeholder="ACP_EXAMPLE_API_KEY"></label>
+          <label>Attestation <input type="text" data-human-attestation="${esc(item.id)}"></label>
+          <button type="button" data-respond="${esc(item.id)}">Respond</button>
         </article>
       `).join("");
 
