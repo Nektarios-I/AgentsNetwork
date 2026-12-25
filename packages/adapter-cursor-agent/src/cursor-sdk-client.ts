@@ -78,7 +78,7 @@ export async function cancelCursorRun(input: Omit<CursorRunStatusInput, "probeTi
   });
 }
 
-async function loadCursorSdk() {
+export async function loadCursorSdk() {
   try {
     return await import("@cursor/sdk");
   } catch (error) {
@@ -90,7 +90,7 @@ async function loadCursorSdk() {
   }
 }
 
-function resolveModel(model?: string) {
+export function resolveModel(model?: string) {
   return { id: model ?? process.env.ACP_CURSOR_MODEL ?? "composer-2.5" };
 }
 
@@ -111,7 +111,7 @@ function extractPullRequestUrl(value: unknown): string | undefined {
 }
 
 /** Cursor reports tokens but no cost. */
-function extractUsage(value: unknown): AdapterUsage | undefined {
+export function extractUsage(value: unknown): AdapterUsage | undefined {
   const usage = (value as { usage?: Record<string, number | undefined> } | undefined)?.usage;
   return usage
     ? {

@@ -1,5 +1,6 @@
 import type { EvidenceBundle, PolicyConfig, ProviderUsageSnippet, ReviewDecision, ReviewRequest } from "@acp/contracts";
-import { PerplexityReviewer, type ReviewOptions, type ReviewOutcome } from "./perplexity-reviewer.ts";
+import { PerplexityReviewer } from "./perplexity-reviewer.ts";
+import type { ReviewOptions, ReviewOutcome } from "./structured-review.ts";
 import { normalizeDecision } from "./verdict-normalizer.ts";
 
 export type { ReviewOutcome };

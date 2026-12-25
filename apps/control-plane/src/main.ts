@@ -1,9 +1,12 @@
 import { createApp } from "./app.ts";
+import { advance_queue } from "./lib/task-queue.ts";
 import { createDependencyContainer } from "./server/dependency-container.ts";
 import { startHttpServer } from "./server/http-server.ts";
 import { resolveOtelConfiguration, resolveStartupConfiguration, type ResolvedRuntimeEnvironment } from "@acp/config-loader";
 import { createConsoleLogger, initializeOpenTelemetry, shutdownOpenTelemetry } from "@acp/observability";
 import { Redis } from "ioredis";
+
+const QUEUE_INTERVAL_MS = 5_000;
 
 const startupLogger = createConsoleLogger({ service: "control-plane", component: "startup" });
 
@@ -76,6 +79,16 @@ async function start(): Promise<void> {
       port: runtime.httpPort,
       logger: dependencies.logger.child({ component: "http-server" })
     });
+
+    const advance = (): void => {
+      advance_queue(dependencies).catch((error: unknown) => {
+        dependencies.logger.warn("queue could not be advanced; trying again", {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    };
+    advance();
+    setInterval(advance, QUEUE_INTERVAL_MS);
 
     const shutdown = async (signal: string) => {
       startupLogger.info("shutting down", { signal });

@@ -113,6 +113,7 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
     ACP_PERPLEXITY_API_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     ACP_GITHUB_TOKEN: "",
     ACP_GITHUB_WEBHOOK_SECRET: "",
+    ACP_REVIEWER: "",
     ACP_GITHUB_WEBHOOK_ALLOW_UNSIGNED: "true",
     ACP_WORKER_CALL_ESTIMATE_USD: "0.5",
     ACP_REVIEW_CALL_ESTIMATE_USD: "0.05",

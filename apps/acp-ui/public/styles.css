@@ -60,7 +60,13 @@ pre {
   font-weight: bold;
 }
 
+.checkin-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .actions {
+  align-items: end;
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;

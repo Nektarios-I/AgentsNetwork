@@ -9,6 +9,7 @@ import type {
   ReviewDecision,
   Run,
   RunCancellation,
+  RunDelivery,
   RunState,
   Task,
   UsageAggregate
@@ -66,6 +67,7 @@ export interface RunProjection {
   /** Given to every later worker and reviewer cycle. */
   human_answers?: HumanAnswer[];
   cancellation?: RunCancellation;
+  delivery?: RunDelivery;
   events: Event[];
   updatedAt: string;
 }

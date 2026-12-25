@@ -70,6 +70,8 @@ Version 0.2.0 (milestone A22), under active development. The full loop is tested
 - Approval constraints are refused, because nothing runs after an approval.
 - The daily spending limit counts an estimate for Cursor, which reports no cost. Set a limit in your provider accounts too.
 - Each run gets its own Git worktree and branch. This separates changes but is not a sandbox: agents can use the shell and the network.
+- The task queue, the pull requests it opens and the review by a fresh Cursor agent are tested with stand-ins only.
+- Agents can change files that acceptance commands run, unless you list them as protected.
 - Some GitHub webhook cases are incomplete.
 - The API and panel have no login, so keep them on your own machine.
 
