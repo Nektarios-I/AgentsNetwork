@@ -32,6 +32,17 @@ export class ProviderRequestError extends Error {
   }
 }
 
+/** The provider's plan is used up. The review must be made after `until`; nobody has to be asked. */
+export class ProviderPausedError extends Error {
+  readonly until: string;
+
+  constructor(message: string, until: string, cause?: unknown) {
+    super(message, { cause });
+    this.name = "ProviderPausedError";
+    this.until = until;
+  }
+}
+
 /** One provider: how to send a prompt and what came back. */
 export interface ReviewModel {
   name: string;
@@ -92,6 +103,9 @@ export async function review_with(
         problem = `The reviewer gave no valid verdict in ${MAX_ATTEMPTS} attempts: ${problem}`;
       }
     } catch (error) {
+      if (error instanceof ProviderPausedError) {
+        throw error;
+      }
       problem = error instanceof Error ? error.message : String(error);
       if (error instanceof ProviderRequestError) {
         temporary = error.temporary;

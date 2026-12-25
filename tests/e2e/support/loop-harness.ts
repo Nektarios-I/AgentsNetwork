@@ -64,8 +64,8 @@ export interface Loop {
   submit(overrides?: Partial<Task>): Promise<string>;
   /** Processes one job of a queue, as BullMQ would deliver it. */
   deliver(queue: string, data: Record<string, unknown>, delivery?: { attemptsMade: number; attempts: number }): Promise<Json>;
-  /** Processes every job until none is left, with retries as BullMQ does. Jobs for another day stay. */
-  drain(max_jobs?: number): Promise<number>;
+  /** Processes every job until none is left, with retries as BullMQ does. Jobs for another day stay. `pause_ms`: time for a real worker process. */
+  drain(max_jobs?: number, pause_ms?: number): Promise<number>;
   run(run_id: string): Promise<RunProjection>;
   post(url: string, payload?: object): Promise<{ status: number; body: Json }>;
   get(url: string): Promise<Json>;
@@ -114,6 +114,7 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
     ACP_GITHUB_TOKEN: "",
     ACP_GITHUB_WEBHOOK_SECRET: "",
     ACP_REVIEWER: "",
+    ACP_CLAUDE_CODE_CLI_COMMAND: "",
     ACP_GITHUB_WEBHOOK_ALLOW_UNSIGNED: "true",
     ACP_WORKER_CALL_ESTIMATE_USD: "0.5",
     ACP_REVIEW_CALL_ESTIMATE_USD: "0.05",
@@ -165,7 +166,7 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
       }
       return response.json().runId as string;
     },
-    async drain(max_jobs = 40) {
+    async drain(max_jobs = 40, pause_ms = 0) {
       let handled = 0;
       for (;;) {
         let found = false;
@@ -176,6 +177,7 @@ export async function startLoop(env: Record<string, string> = {}): Promise<Loop>
             continue;
           }
           found = true;
+          await new Promise((done) => setTimeout(done, pause_ms));
           await job.remove();
           const attempts = Math.max(1, job.opts.attempts ?? 1);
           for (let attemptsMade = 0; attemptsMade < attempts; attemptsMade += 1) {

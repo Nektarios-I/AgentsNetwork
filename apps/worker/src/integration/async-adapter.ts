@@ -10,14 +10,13 @@ const IN_FLIGHT_ADAPTER_STATES = new Set<AdapterStatusResult["state"]>([
   "collecting_evidence"
 ]);
 
-const SCAFFOLD_ADAPTER_IDS = new Set(["aider", "claude-code", "gemini-cli", "continue"]);
+const SCAFFOLD_ADAPTER_IDS = new Set(["aider", "gemini-cli", "continue"]);
 
 const SCAFFOLD_CONFIG_KEYS: Record<
   string,
   Exclude<keyof ResolvedIntegrationConfiguration["scaffold"], "asyncEnabled">
 > = {
   aider: "aider",
-  "claude-code": "claudeCode",
   "gemini-cli": "geminiCli",
   continue: "continue"
 };
@@ -58,6 +57,10 @@ export function shouldDeferForAsyncAdapterCompletion(input: {
   }
 
   if (input.adapterId === "cursor-agent" && input.integration.cursor.mode === "live") {
+    return true;
+  }
+
+  if (input.adapterId === "claude-code" && input.integration.scaffold.claudeCode.mode === "live") {
     return true;
   }
 
