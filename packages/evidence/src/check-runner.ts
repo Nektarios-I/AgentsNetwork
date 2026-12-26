@@ -10,6 +10,8 @@ export interface CheckCommandInput {
   name?: string;
   max_output_chars?: number;
   env?: NodeJS.ProcessEnv;
+  /** Stops the command before its time limit. */
+  signal?: AbortSignal;
 }
 
 /** The command runs code the worker wrote, so it must not see ACP's keys. */
@@ -74,6 +76,7 @@ export function runCheckCommand(input: CheckCommandInput): Promise<CheckResult> 
       }
       settled = true;
       clearTimeout(timer);
+      input.signal?.removeEventListener("abort", on_abort);
       const clean = redactSecrets([output.trim(), problem].filter(Boolean).join("\n"), env);
       const truncated = dropped || clean.length > max_chars;
       resolve({
@@ -92,6 +95,15 @@ export function runCheckCommand(input: CheckCommandInput): Promise<CheckResult> 
       stopProcessTree(child);
       finish(undefined, `Stopped after ${input.timeout_ms} ms.`);
     }, input.timeout_ms);
+
+    const on_abort = (): void => {
+      stopProcessTree(child);
+      finish(undefined, "Stopped because the run ended.");
+    };
+    input.signal?.addEventListener("abort", on_abort, { once: true });
+    if (input.signal?.aborted) {
+      on_abort();
+    }
 
     child.stdout.on("data", append);
     child.stderr.on("data", append);

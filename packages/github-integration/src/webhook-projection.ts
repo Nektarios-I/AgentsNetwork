@@ -1,4 +1,4 @@
-import type { Event, EvidenceLevel, NextAction, Run } from "@acp/contracts";
+import type { Event, EvidenceLevel, NextAction, Run, RunState } from "@acp/contracts";
 import {
   mergeGitHubCheckRunIntoMetadata,
   readCheckSuiteCheckRuns
@@ -27,6 +27,9 @@ export interface GitHubWebhookProjectionResult {
   projection: WebhookRunProjection;
   event: Event;
 }
+
+/** Pull request events say something about the worker only while the run waits for it. */
+const WORKER_ACTIVE_STATES: ReadonlySet<RunState> = new Set(["queued", "submitted", "running", "waiting_for_external_event"]);
 
 export function applyGitHubWebhookToProjection(input: GitHubWebhookProjectionInput): GitHubWebhookProjectionResult {
   const { projection, eventType, action, payload = {} } = input;
@@ -76,11 +79,13 @@ export function applyGitHubWebhookToProjection(input: GitHubWebhookProjectionInp
     updatedAt: occurredAt
   };
 
-  if (eventType === "pull_request" && action === "opened") {
+  const worker_active = WORKER_ACTIVE_STATES.has(projection.run.state) && projection.nextAction !== "await_checks";
+
+  if (worker_active && eventType === "pull_request" && action === "opened") {
     runPatch.state = "running";
   }
 
-  if (eventType === "pull_request" && action === "closed" && pullRequest?.merged) {
+  if (worker_active && eventType === "pull_request" && action === "closed" && pullRequest?.merged) {
     runPatch.state = "collecting_evidence";
   }
 

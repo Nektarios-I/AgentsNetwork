@@ -1,15 +1,21 @@
-import type { ReviewDecision } from "@acp/contracts";
+import type { HumanAnswer, ReviewDecision } from "@acp/contracts";
 import { normalize_findings } from "./findings.ts";
+import { format_human_answers } from "./human-answers.ts";
 
-export function buildRemediationInstructions(decision: ReviewDecision): string {
+export function buildRemediationInstructions(decision?: ReviewDecision, answers: HumanAnswer[] = []): string {
   const lines = [
     "## Remediation requested",
     "",
-    decision.summary,
+    decision?.needsRemediation ? decision.summary : "The user answered. Act on the answers below.",
     ""
   ];
 
-  const findings = normalize_findings(decision).filter(
+  const user_answers = format_human_answers(answers);
+  if (user_answers) {
+    lines.push("### Answers from the user (these take precedence)", user_answers, "");
+  }
+
+  const findings = (decision ? normalize_findings(decision) : []).filter(
     (finding) =>
       finding.classification === "blocker" || finding.classification === "required_change"
   );
@@ -24,7 +30,7 @@ export function buildRemediationInstructions(decision: ReviewDecision): string {
       }
     }
     lines.push("");
-  } else if (decision.blockingIssues.length > 0) {
+  } else if (decision && decision.blockingIssues.length > 0) {
     lines.push("### Blocking issues");
     for (const issue of decision.blockingIssues) {
       lines.push(`- ${issue}`);
@@ -32,7 +38,7 @@ export function buildRemediationInstructions(decision: ReviewDecision): string {
     lines.push("");
   }
 
-  const other_actions = decision.recommendedActions.filter(
+  const other_actions = (decision?.recommendedActions ?? []).filter(
     (action) => !findings.some((finding) => finding.recommendation === action)
   );
   if (other_actions.length > 0) {
@@ -42,7 +48,7 @@ export function buildRemediationInstructions(decision: ReviewDecision): string {
     }
   }
 
-  lines.push("", "Do not repeat unchanged context; address only the actionable findings above.");
+  lines.push("", "Do not repeat unchanged context; address only the actionable findings and answers above.");
 
   return lines.join("\n").trim();
 }

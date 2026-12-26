@@ -59,6 +59,15 @@ export const RunSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).default({})
 });
 
+/** What became of the worker's work when a run was cancelled. */
+export const RunCancellationSchema = z.object({
+  requested_at: z.string().datetime(),
+  /** Missing until the worker was asked to stop. */
+  worker_stopped: z.boolean().optional(),
+  message: z.string().min(1)
+});
+
+export type RunCancellation = z.infer<typeof RunCancellationSchema>;
 export type NextAction = z.infer<typeof NextActionSchema>;
 export type RunState = z.infer<typeof RunStateSchema>;
 export type RunWaitingKind = z.infer<typeof RunWaitingKindSchema>;

@@ -112,14 +112,7 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
       dependencies.eventRepository.append(event);
     }
 
-    const runTaskQueue = createRunTaskQueue(dependencies.redis);
-    const jobData: RunTaskJobData = {
-      taskId: normalized_task.id,
-      runId: run.id,
-      task: normalized_task
-    };
-    await runTaskQueue.add("run-task", jobData);
-
+    // Saved first: the worker can take the job at once.
     await dependencies.runProjectionStore.save({
       run,
       task: normalized_task,
@@ -132,6 +125,14 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
       events: intakeEvents,
       updatedAt: run.updatedAt
     });
+
+    const runTaskQueue = createRunTaskQueue(dependencies.redis);
+    const jobData: RunTaskJobData = {
+      taskId: normalized_task.id,
+      runId: run.id,
+      task: normalized_task
+    };
+    await runTaskQueue.add("run-task", jobData);
 
     requestLogger.child({ runId: run.id, taskId: normalized_task.id }).info("task queued", {
       adapterId: normalized_task.workerAdapterId,

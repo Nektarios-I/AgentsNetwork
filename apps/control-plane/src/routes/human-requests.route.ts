@@ -2,9 +2,13 @@ import type { FastifyInstance } from "fastify";
 import {
   HumanRespondRequestSchema,
   type Event,
-  type HumanRequest
+  type HumanAnswer,
+  type HumanRequest,
+  type Run
 } from "@acp/contracts";
-import { createRunTaskQueue } from "@acp/worker-queues";
+import { resolve_answer_effect } from "@acp/orchestrator";
+import { cancel_run } from "../lib/cancel-run.ts";
+import { apply_human_answer, queue_after_answer } from "../lib/human-answer.ts";
 import type { DependencyContainer } from "../server/dependency-container.ts";
 import { expire_approval_if_needed, expire_human_request_if_needed } from "./wait-expiry.ts";
 
@@ -136,6 +140,15 @@ export function registerHumanRequestsRoutes(app: FastifyInstance, dependencies: 
       return { message: "Cannot respond without persisted task snapshot on run projection." };
     }
 
+    const selected = record.options.find(({ id }) => id === body.selected_option_id);
+    const chosen_effect = resolve_answer_effect(record, body.selected_option_id);
+    if (!chosen_effect) {
+      reply.code(400);
+      return {
+        message: `Unknown option "${body.selected_option_id}". Choose one of: ${record.options.map(({ id }) => id).join(", ")}.`
+      };
+    }
+
     const now = new Date().toISOString();
     const updated: HumanRequest = {
       ...record,
@@ -159,8 +172,6 @@ export function registerHumanRequestsRoutes(app: FastifyInstance, dependencies: 
               : "answered"
     };
 
-    await dependencies.humanRequestStore.save(updated);
-
     const event: Event = {
       id: `event-${record.run_id}-human-input-${Date.now()}`,
       runId: record.run_id,
@@ -175,92 +186,86 @@ export function registerHumanRequestsRoutes(app: FastifyInstance, dependencies: 
       }
     };
 
+    const still_waiting = ({ run }: { run: Run }): boolean =>
+      run.state === "awaiting_human" && run.waiting?.ref_id === record.id;
+    const not_waiting = () => {
+      reply.code(409);
+      return { message: "The run no longer waits for this answer." };
+    };
+
     if (body.action === "defer") {
-      await dependencies.runProjectionStore.save({
-        ...projection,
-        events: [...projection.events, event],
+      await dependencies.humanRequestStore.save(updated);
+      const saved = await dependencies.runProjectionStore.update(record.run_id, (current) => ({
+        ...current,
+        events: [...current.events, event],
         updatedAt: now
-      });
-      return { human_request: updated, state: projection.run.state };
+      }));
+      return { human_request: updated, state: saved?.run.state };
     }
 
-    if (body.action === "reject") {
-      await dependencies.runProjectionStore.save({
-        ...projection,
-        run: {
-          ...projection.run,
-          state: "cancelled",
-          waiting: undefined,
-          phase: "cancelled",
-          actor: "human",
-          updatedAt: now
-        },
-        nextAction: "cancel",
-        workerSummary: `Human rejected request ${record.id}`,
-        events: [
-          ...projection.events,
-          event,
-          {
-            id: `event-${record.run_id}-cancelled-${Date.now()}`,
-            runId: record.run_id,
-            taskId: record.task_id,
-            type: "run_cancelled",
-            occurredAt: now,
-            source: "control-plane",
-            payload: { via: "human_request", human_request_id: record.id }
-          }
-        ],
-        updatedAt: now
+    if (body.action === "reject" || chosen_effect === "cancel") {
+      const cancelled = await cancel_run(dependencies, record.run_id, {
+        summary: `Cancelled by the answer to ${record.id}.`,
+        payload: { via: "human_request", human_request_id: record.id },
+        events: [event],
+        still_valid: still_waiting
       });
+      if (!cancelled) {
+        return not_waiting();
+      }
+      await dependencies.humanRequestStore.save(updated);
       return { human_request: updated, state: "cancelled" };
     }
 
-    const resumed_run = {
-      ...projection.run,
-      state: "queued" as const,
-      waiting: undefined,
-      phase: "resumed",
-      actor: "control-plane",
-      updatedAt: now,
-      metadata: {
-        ...projection.run.metadata,
-        human_response: {
-          human_request_id: record.id,
-          action: body.action,
-          selected_option_id: body.selected_option_id,
-          answer_text: body.answer_text,
-          secret_ref: body.secret_ref,
-          completion_attestation: body.completion_attestation
-        }
+    const answer: HumanAnswer = {
+      request_id: record.id,
+      question: (record.question ?? record.instructions ?? record.context_summary).slice(0, 1_000),
+      answer:
+        [selected?.label, body.answer_text, body.completion_attestation, body.comment].filter(Boolean).join(". ") || "Go on.",
+      // Without submitted work there is nothing to revise yet; the answer goes along with the submission.
+      effect: !projection.adapterRunId || body.action === "complete_manual" ? "continue" : chosen_effect,
+      fingerprint: record.fingerprint,
+      attempt: projection.run.currentAttempt,
+      answered_at: now
+    };
+
+    // One atomic change, so a second answer or a cancellation at the same moment loses.
+    const resumed = await dependencies.runProjectionStore.update(record.run_id, (current) => {
+      if (!still_waiting(current)) {
+        return undefined;
       }
-    };
 
-    const resume_event: Event = {
-      id: `event-${record.run_id}-resumed-${Date.now()}`,
-      runId: record.run_id,
-      taskId: record.task_id,
-      type: "run_resumed",
-      occurredAt: now,
-      source: "control-plane",
-      payload: { via: "human_request", human_request_id: record.id }
-    };
-
-    await dependencies.runProjectionStore.save({
-      ...projection,
-      run: resumed_run,
-      nextAction: "retry",
-      workerSummary: `Resumed after human response to ${record.id}`,
-      events: [...projection.events, event, resume_event],
-      updatedAt: now
+      const next = apply_human_answer(current, answer, now);
+      const grants = (current.run.metadata.budget_grants as number | undefined) ?? 0;
+      return {
+        ...next,
+        run: {
+          ...next.run,
+          metadata: { ...next.run.metadata, ...(record.topic === "budget" ? { budget_grants: grants + 1 } : {}) }
+        },
+        workerSummary: `Resumed after human response to ${record.id}`,
+        events: [
+          ...current.events,
+          event,
+          {
+            id: `event-${record.run_id}-resumed-${Date.now()}`,
+            runId: record.run_id,
+            taskId: record.task_id,
+            type: "run_resumed",
+            occurredAt: now,
+            source: "control-plane",
+            payload: { via: "human_request", human_request_id: record.id, effect: answer.effect }
+          }
+        ]
+      };
     });
+    if (!resumed) {
+      return not_waiting();
+    }
 
-    const queue = createRunTaskQueue(dependencies.redis);
-    await queue.add("run-task", {
-      taskId: record.task_id,
-      runId: record.run_id,
-      task: projection.task
-    });
+    await dependencies.humanRequestStore.save(updated);
+    await queue_after_answer(dependencies, resumed, answer);
 
-    return { human_request: updated, state: "queued", resumed: true };
+    return { human_request: updated, state: resumed.run.state, resumed: true };
   });
 }

@@ -92,7 +92,9 @@ Every push runs type checks, linting, unit and integration tests, an end-to-end 
 Version 0.2.0 (milestone A22), under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, **but the coding agent and review service are replaced by stand-ins. It is not yet proven with live Cursor and Perplexity accounts.**
 
 - Only the Cursor adapter is supported. The other adapters are experimental.
-- Cancelling a run does not reliably stop the agent yet.
+- Cancelling asks the agent to stop and shows whether it did. This is not yet proven with live Cursor, and GitHub Copilot cannot be stopped from ACP.
+- Approval constraints are refused, because nothing runs after an approval.
+- Budget limits, retries and some GitHub webhook cases are incomplete.
 - The API and panel have no login, so keep them on your own machine.
 
 Known defects are tracked openly in [docs/STABILISATION.md](docs/STABILISATION.md).
