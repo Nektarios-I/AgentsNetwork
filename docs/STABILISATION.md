@@ -29,7 +29,7 @@ the owner checks in once or twice a day.
 | D: three live runs | `claude-code-live` | done with Claude Code on the owner's plan; the mistake in the fix cycle was planted. Cursor and Perplexity are not proven live |
 | Free hardening: H2, rest of H13, safe text in the UI | `section-d-free-hardening` | done; stacked on section C |
 | Claude Code as worker and reviewer, on the owner's plan | `claude-code-live` | done, proven in three small live runs; stacked on the hardening branch |
-| E: ten tasks, agent alone against ACP | | needs the owner's approval of tasks and budget |
+| E: ten tasks, agent alone against ACP | | done, 26 December 2026: no advantage in correctness, more time; see below |
 | Full UI | | only after the owner has seen E |
 
 ## Defects
@@ -119,6 +119,30 @@ Every session reported that no API key was used.
 | ACP asks for a worker's result at most 120 times, about 59 minutes. With a longer `ACP_RUN_TIME_LIMIT_MS` the run fails while Claude still works | open; set `ACP_ADAPTER_POLL_MAX_ATTEMPTS` as well |
 | ACP looks for the result only every 30 seconds after a while, so a finished run can wait that long | open, small |
 | The check-in repeats the whole task text, which is long for real tasks | open, small |
+
+### Ten tasks, Claude alone against ACP, 26 December 2026
+
+Same starting commit, tasks and commands; Claude Sonnet 5.5 for all work and reviews. One run per task and side.
+
+| | Claude alone | ACP |
+|---|---|---|
+| Missed defects in work called finished | 1 | 1 (a new end-to-end test that fails) |
+| False alarms | none possible | in 2 runs |
+| Questions to the owner | 0 | 2, both caused by ACP |
+| Time | 2073 s | 2988 s |
+| Price at API rates, not billed | $2.20 | $3.13 |
+
+ACP was not better here. The defect that only Claude alone made was not caught by ACP's loop; ACP's worker did not make
+it. Two of ACP's eight fix cycles were useful. Ten small tasks in this repository cannot prove a small difference.
+The hidden tests were written by the author of ACP's code, and the owner has not checked the changes blindly.
+
+| Weakness found | Status |
+|---|---|
+| Files created by ACP's own checks count as the worker's change. On Windows a test starts a program through the shell, and `=>` creates the file `process.exit(0)` | open |
+| Claude Code as worker cannot delete files, so ACP repeats a fix that can never be done | open |
+| The reviewer does not see which checks passed on the final code | open |
+| ACP completes a run although the review says that the new tests were never run | open |
+| ACP keeps no log of the reviewer's session | open |
 
 ## Decisions and notes
 
