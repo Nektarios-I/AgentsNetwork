@@ -61,6 +61,32 @@ Stop everything with `node scripts/dev-down.mjs`. Details: [setup](SETUP.md) · 
 | [`packages/contracts`](packages/contracts) | Shared Zod schemas |
 | [`config/policies`](config/policies) | Review rules in YAML |
 
+## Risk decides how much freedom an agent gets
+
+Every task has a risk level. The [default policy](config/policies/default-review-policy.yaml) turns it into rules:
+
+| Risk | Can finish on its own | Automatic fix attempts |
+|---|:---:|:---:|
+| Low | Yes | 5 |
+| Medium | Yes | 3 |
+| High | No, a person approves | 2 |
+| Critical | No, a person approves | 1 |
+
+A [strict policy](config/policies/strict-review-policy.yaml) for sensitive repositories asks for approval at every level. Policies are plain YAML, so changing the rules needs no code.
+
+## Knowing when to stop
+
+Two agents can argue forever. ACP limits that in four ways:
+
+- **Tests come first.** If the local checks fail, the work goes straight back to the agent and no review is paid for.
+- **No going in circles.** When the reviewer raises the same blocking problem twice in a row, the run stops making automatic attempts.
+- **Optional budget.** Reviews, requests and context size can be capped per run. When the cap is reached, a person decides.
+- **Clear answers only.** The reviewer must return a structured verdict: approve, approve with notes, request changes, not enough evidence, reject or escalate. Free text is not accepted as approval.
+
+## How it is tested
+
+Every push runs type checks, linting, unit and integration tests, an end-to-end suite against real Redis, and a Docker build. The end-to-end tests cover the review loop, approvals that expire, and long runs that wait for a person.
+
 ## Status
 
 Version 0.2.0 (milestone A22), under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, **but the coding agent and review service are replaced by stand-ins. It is not yet proven with live Cursor and Perplexity accounts.**
