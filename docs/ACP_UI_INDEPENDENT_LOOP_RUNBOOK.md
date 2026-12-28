@@ -1,5 +1,7 @@
 # ACP UI — Start stack + multi-hour independent loop
 
+> **Historical document.** ACP is a completed experiment. This text is not current; see the [case study](CASE_STUDY.md).
+
 Open: **http://127.0.0.1:3080/stack.html**
 
 UI must already be running (`pnpm -F acp-ui dev` or `pnpm dev:ui` from repo root).

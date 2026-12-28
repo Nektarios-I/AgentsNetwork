@@ -1,5 +1,7 @@
 # Cursor Agent setup
 
+> **Historical document.** ACP is a completed experiment. This text is not current; see the [case study](CASE_STUDY.md).
+
 Use the `cursor-agent` worker adapter to run tasks through the [Cursor SDK](https://cursor.com/docs/sdk/typescript) (`@cursor/sdk`).
 
 ## Environment variables
