@@ -3,6 +3,7 @@
 **An outer loop around coding agents: one agent writes, ACP runs the tests, a second agent reviews, and a person decides what is risky.**
 
 > **Status: Completed experiment. Not actively maintained.**
+> Version 0.2.0 (milestone A22).
 
 [Result](#the-result) · [Why I stopped](#why-i-stopped) · [How it works](#how-it-works) · [Quick start](#quick-start) · [What to use instead](#what-to-use-instead) · [Case study](docs/CASE_STUDY.md)
 
