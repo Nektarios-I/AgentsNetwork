@@ -110,6 +110,8 @@ node scripts/dev-cli.mjs run list
 node scripts/resolve-pnpm.mjs run dev:ui      # http://127.0.0.1:3080/stack.html
 ```
 
+If port 3000 is already in use, set `ACP_HTTP_PORT` to a free one in `.env` before you start.
+
 Stop the panel with Ctrl+C and the rest with `node scripts/dev-down.mjs`. More: [setup](SETUP.md) ·
 [Claude Code on your own plan](docs/CLAUDE_CODE_SETUP.md).
 
