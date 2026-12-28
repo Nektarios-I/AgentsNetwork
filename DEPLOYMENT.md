@@ -180,17 +180,9 @@ helm upgrade --install acp deploy/helm/acp \
 
 ## Image release (A11–A13 + A22)
 
-Prepared package version: **`0.2.0`**. Publishing still requires a human to push an annotated tag:
-
-```powershell
-git tag -a v0.2.0 -m "ACP v0.2.0"
-git push origin v0.2.0
-```
-
-That triggers `.github/workflows/release-images.yml` to **push GHCR images**, **cosign-sign**, and generate **Syft SBOM** artifacts.
-
-Prerequisites: GitHub remote exists, workflow permissions include `packages: write` and `id-token: write`.  
-See [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md) and [CHANGELOG.md](CHANGELOG.md).
+The final release is **`0.3.0`**. The project is closed and publishes no images: the
+`.github/workflows/release-images.yml` workflow is turned off in the repository. In your own fork, pushing a `v*` tag
+with that workflow turned on builds, signs and pushes images to your GitHub container registry.
 
 ## Recommended next production steps
 
@@ -200,4 +192,4 @@ See [docs/A22_SHIP_CHECKLIST.md](docs/planning/A22_SHIP_CHECKLIST.md) and [CHANG
 4. Set all live secrets via vault/secret manager
 5. Enable webhook signature verification (`ACP_GITHUB_WEBHOOK_SECRET`)
 6. Monitor queue depth for `adapter-poll` and `run-task`
-7. Tag `v0.2.0` and verify GHCR/cosign/SBOM artifacts
+7. In a fork, tag a release and verify the GHCR, cosign and SBOM artifacts

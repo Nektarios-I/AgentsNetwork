@@ -2,7 +2,7 @@
 
 All notable packaged releases of Agent Control Plane are recorded here.
 
-## Project closed, December 2026
+## [0.3.0] — December 2026, final release
 
 ACP is a completed experiment and is not actively maintained. See the [case study](docs/CASE_STUDY.md).
 
