@@ -16,12 +16,13 @@ ACP did not do better.
 |---|---|---|
 | Missed defects in work called finished | 1 | 1 |
 | False alarms from a reviewer | no reviewer | in 2 tasks |
-| Times it needed me | 0 | 2 |
+| Times it needed me | 0 (told not to ask) | 2 |
 | Total time | 35 min | 50 min |
-| Cost at API rates (nothing was billed) | $2.20 | $3.13 |
+| Cost at API rates (nothing was billed) | $2.21 | $3.13 |
 | Model, for work and review | Claude Sonnet 5.5 | Claude Sonnet 5.5 |
 
-Ten tasks, one run each, in ACP's own repository, with one model. This cannot show a small difference, and it does not
+"Agent alone" was one non-interactive session, without a goal loop or a separate code review. Ten tasks, one run each, in
+ACP's own repository, with one model. This cannot show a small difference, and it does not
 show that review by several agents never helps. The [case study](docs/CASE_STUDY.md) has the method, every task and the
 limits; [evaluation/](evaluation/) has the tasks, hidden tests and all 20 changes.
 
@@ -37,7 +38,7 @@ findings back again. I wanted them to exchange work without me, and to stop and 
   [code review in its own context window](https://code.claude.com/docs/en/code-review-local),
   [pull request auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web) and a
   [spending limit](https://code.claude.com/docs/en/cli-reference) for non-interactive runs. Codex has
-  [goals](https://learn.chatgpt.com/codex/long-running-work).
+  [goals](https://learn.chatgpt.com/docs/long-running-work).
 - **In my test ACP was not more correct.** It took longer, cost more and stopped twice to ask me because of its own
   weaknesses.
 - **Similar tools already exist.** The descriptions are each project's own; I have not tested them.
@@ -75,9 +76,9 @@ These are **untested ideas**, not results:
 </picture>
 
 ACP takes the difference between the workspace before and after the agent, runs your commands itself, and gives both to a
-separate reviewer. The [policy](config/policies/default-review-policy.yaml) turns the verdict and the task's risk into the
-next step: finish, ask for a fix, or ask a person. High-risk and critical tasks always wait for a person, and a failed run
-cannot be approved.
+separate reviewer. A [policy](config/policies/local-dev-policy.yaml) turns the verdict and the task's risk into the next
+step: finish, ask for a fix, or ask a person. With the shipped policies, a task you mark high or critical waits for a
+person. A failed run cannot be approved.
 
 ## Screenshots
 
@@ -128,13 +129,14 @@ More: [architecture](docs/architecture.md) · [documentation index](docs/README.
 
 ## Limits
 
-- **Live, only Claude Code is proven**, in three small runs and the comparison. Cursor and Perplexity are not proven
-  live. The other adapters are experimental.
+- **Live, only Claude Code is proven**, in three small runs and the comparison. The current code is not proven live with
+  Cursor or Perplexity. The other adapters are experimental.
 - The pull requests that ACP opens and the review by a fresh Cursor agent are tested with stand-ins only.
 - Five weaknesses found by the comparison are **not fixed**; see the [case study](docs/CASE_STUDY.md#five-weaknesses-not-fixed).
 - A Git worktree per run separates changes. It is not a sandbox.
 - The API and panel have no login. Keep them on your own machine.
-- The daily spending limit counts estimates. Set limits in your provider accounts too.
+- The daily spending limit partly counts estimates, and counts Claude Code calls on a plan as $0. Set limits in your
+  provider accounts too.
 
 ## What to use instead
 

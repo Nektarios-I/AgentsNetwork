@@ -35,5 +35,6 @@ Claude Code 2.1.302 with Claude Sonnet 5.5 for all work and reviews, December 20
 | 10 | alone | 5 of 5 | pass | 215 | $0.25 | – | 0 | [patch](changes/10-alone.patch) |
 | 10 | ACP | 5 of 5 | pass | 181 | $0.22 | 0 | 0 | [patch](changes/10-acp.patch) |
 
-Tasks 6 and 8 of ACP stopped with a question; the unfinished work was scored as it stood. Task 1 was the pilot: its
-checks were unit and end-to-end tests only. Deviations and limits are in the [case study](../docs/CASE_STUDY.md).
+Tasks 6 and 8 of ACP stopped with a question; the unfinished work was scored as it stood. Task 1 was the pilot and was
+checked separately: typecheck, lint, unit and end-to-end tests. ACP's first end-to-end run there had 7 failures from
+timeouts under load; the repeat passed. Deviations and limits are in the [case study](../docs/CASE_STUDY.md).

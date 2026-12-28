@@ -19,7 +19,7 @@ try them with a deliberately bad pull request before you rely on them.
    `node --test` among them, succeed when they find no tests. `mustPrint` is a pattern that the output must contain, so that
    a run that ran nothing fails. Adjust it if you change the command.
 4. Merge all this yourself, before the agent starts.
-5. In the branch rules, require the checks `agent-gate-protected-files` and `agent-gate-acceptance-tests`, and require a
+5. Add a `CODEOWNERS` file that names you for `/.github/`. In the branch rules, require the checks `agent-gate-protected-files` and `agent-gate-acceptance-tests`, and require a
    review by a code owner for `.github/`.
 
 The protected-files check uses `pull_request_target`, so that a pull request cannot edit its own judge. GitHub
@@ -28,11 +28,13 @@ you have to allow it in an Actions policy. It only compares commits. Keep it tha
 pull request's code under this event.
 
 The acceptance folder, `.agent-gate/` and `.github/` are always protected. When you want to change a test yourself, do it
-in a separate pull request and merge it as the owner.
+in a separate pull request. The protected-files check fails that one too, as intended, so you need the right to bypass
+the required checks, and must review such a change yourself.
 
 ## With `/goal` and `/code-review`
 
-In Claude Code, commit first: the gate compares commits.
+The gate compares commits. Start the agent on a new branch (`git switch -c work`) and have it commit there. If it commits
+on `main`, the local check would compare `main` with itself, and the gate fails with "nothing to compare". In Claude Code:
 
 ```text
 /goal Commit your work, then run `node .agent-gate/gate.mjs --repo . --base main` and show its output. It must end with "agent-gate: passed". Never change files under acceptance/ or .agent-gate/.

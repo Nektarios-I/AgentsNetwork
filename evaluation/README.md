@@ -24,13 +24,23 @@ git apply ../AgentsNetwork/evaluation/changes/01-alone.patch
 node ../AgentsNetwork/evaluation/run-hidden.mjs . 01
 ```
 
-This assumes a second clone of the current repository in `../AgentsNetwork`. Use a fresh checkout for every patch.
+This assumes a second clone of the current repository in `../AgentsNetwork`. Use a fresh checkout for every patch, and
+score one at a time: several tasks use fixed network ports.
+
+The start commit must be reachable in your clone. It is, as long as the project's branches were merged with merge
+commits and not squashed.
 
 ## Repeat the comparison
 
 1. Give every run its own clone, at the start commit, **without this folder** and without a remote. An agent that can
    read the hidden tests makes the result worthless.
 2. Give both sides the same task text, followed by `added_to_every_task`, and the same commands.
+
+In the published run the two sides did not get identical prompts. ACP sent its own. The agent alone also got: the four
+commands, "Run each one separately and exactly as written; other shell commands may be refused", the protected paths,
+"Complete the task without asking questions, because nobody can answer now" and a request for a short summary. It ran as
+`claude --print` with `--permission-mode dontAsk`, no slash commands, model `sonnet`, the tools
+`Read,Glob,Grep,Edit,Write,Bash`, and shell access only to the four commands and the unit and integration test runners.
 3. Start odd tasks with the agent alone and even tasks with the other side.
 4. Score work when the agent or the tool says it is finished.
 

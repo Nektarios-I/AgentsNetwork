@@ -57,6 +57,11 @@ if (values.check !== "tests") {
   const rules = [...listed, `${acceptanceDir}/**`, ".agent-gate/**", ".github/**"].map(pattern);
   let changed;
   try {
+    // Work committed straight onto the base branch would otherwise be compared with itself.
+    const commit_of = (name) => git("rev-parse", "--verify", `${name}^{commit}`).toString().trim();
+    if (commit_of(values.base) === commit_of(values.head)) {
+      fail("nothing to compare: the base is the commit under test. Work on a new branch, or give the starting commit");
+    }
     changed = paths("diff", "--name-only", "--no-renames", "-z", `${values.base}...${values.head}`);
   } catch (error) {
     fail(`cannot compare with the base commit: ${error.message.split("\n")[0]}`);

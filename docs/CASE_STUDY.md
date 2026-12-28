@@ -26,7 +26,7 @@ person, it waits for one.
 | When (2026) | What |
 |---|---|
 | May | First working slice with tests |
-| July | Fix cycles, live integrations, images and Helm chart; version 0.2.0 prepared |
+| July | Fix cycles, stub and live modes for the integrations, images and Helm chart; version 0.2.0 prepared |
 | July to August | Further work on unattended runs, waiting and recovery |
 | 24 to 25 December | Stabilisation: defects found and fixed test first; task queue; pull requests with evidence; Claude Code adapter; three live runs |
 | 26 December | Ten-task comparison |
@@ -68,9 +68,11 @@ The open one is the live GitHub Copilot path, which is incomplete.
 - Each task ran once with the agent alone and once inside ACP, with the same task text and the same four commands
   (install, typecheck, lint, unit and integration tests). Claude Code 2.1.302 with Claude Sonnet 5.5 for all work and
   all reviews.
+- The agent alone was one non-interactive session with file tools and the four commands. It was told not to ask
+  questions, and had no goal loop, slash commands or separate code review.
 - Every run used its own copy of the repository, without the hidden tests and without a remote.
 - Hidden tests, written beforehand, ran once on each result. Afterwards the project's full checks, including the
-  end-to-end tests, ran on the results of tasks 2 to 10.
+  end-to-end tests, ran on the results of all ten tasks. Task 1 was the pilot and was checked separately.
 - A *missed defect* is a failing hidden test, or a new failure of the project's own tests, in work called finished.
 - The logs of the agent alone and of ACP's worker show no read of the hidden tests. ACP kept no log of its reviewer.
 
@@ -90,7 +92,7 @@ Hidden tests passed, time in seconds, price at API rates. Nothing was billed: th
 | 8. Add several tasks from a file | 11 of 11 | 452 | 0.46 | 11 of 11 | 462 | 0.51 | asked me after 3 fix cycles |
 | 9. A prefix for queue names | 5 of 5 | 401 | 0.19 | 5 of 5 | 243 | 0.25 | completed |
 | 10. Dependent task after a merge | 5 of 5 | 215 | 0.25 | 5 of 5 | 181 | 0.22 | completed |
-| **Total** | | **2073** | **2.20** | | **2988** | **3.13** | 8 completed, 2 asked |
+| **Total** | | **2073** | **2.21** | | **2988** | **3.13** | 8 completed, 2 asked |
 
 Times do not include waiting for me. The unfinished work of tasks 6 and 8 was scored as it stood.
 
@@ -129,9 +131,12 @@ means to delete. The same file also appeared in 7 of the 10 results of the agent
   tasks 5, 6 and 8. With them included, ACP would probably have caught its defect in task 5.
 - No blind review of the changes was done.
 - ACP's worker had file tools only; the agent alone could run commands. That is how ACP is designed.
-- Some runs shared the machine with others, so times include waiting. In the first task a first run of the agent alone
-  was discarded because it could not run its tests, and the sentence "run each command separately" was added for all
-  later runs.
+- The comparison was with a plain single session. It did not test the agents' built-in goal loop or code review.
+- That the agent alone never asked me anything is by design: it was told not to.
+- Some runs shared the machine with others, so times include waiting.
+- In the first task a first run of the agent alone was discarded because it could not run its tests, and the sentence
+  "run each one separately" was added to the prompt of all later runs of the agent alone. The run that counts came after
+  ACP's, although odd tasks were meant to start with the agent alone.
 
 **It does not show that review by several agents never helps.**
 
@@ -139,8 +144,9 @@ The tasks, hidden tests and all 20 changes are in [evaluation/](../evaluation/).
 
 ## Costs
 
-The prices above are what the sessions reported. The comparison's ten tasks used about a third of a five-hour plan window
-for tasks 2 to 10, including the conversation that ran them. The cost of building ACP was not measured.
+The prices above are what the sessions reported. Tasks 2 to 10 used at most about a third of a five-hour plan window
+(from 48% to 79%, including the conversation that ran them), and the first task about a tenth more. The cost of building
+ACP was not measured.
 
 ## Lessons
 

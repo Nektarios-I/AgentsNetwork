@@ -120,6 +120,7 @@ describe("agent gate", () => {
   it("fails when the base commit has no acceptance tests", () => {
     unlinkSync(join(repo, "acceptance/sum.test.mjs"));
     base = commit();
+    commit();
     const result = run();
     expect(result.output).toContain("no acceptance tests");
     expect(result.status).toBe(1);
@@ -145,7 +146,16 @@ describe("agent gate", () => {
   it("passes with the shipped configuration when tests ran and passed", () => {
     write(".agent-gate/config.json", readFileSync(join(template, "config.json"), "utf8"));
     base = commit();
+    commit();
     expect(run().status).toBe(0);
+  });
+
+  it("fails when the base is the commit under test, because nothing would be compared", () => {
+    write("package.json", '{"type":"module"}\n');
+    base = commit();
+    const result = run();
+    expect(result.output).toContain("nothing to compare");
+    expect(result.status).toBe(1);
   });
 
   it("fails when the base commit is unknown", () => {
