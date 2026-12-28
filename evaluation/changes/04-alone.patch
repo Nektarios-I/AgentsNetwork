@@ -1,0 +1,117 @@
+diff --git a/process.exit(0) b/process.exit(0)
+new file mode 100644
+index 0000000..e69de29
+diff --git a/scripts/dev-cli.mjs b/scripts/dev-cli.mjs
+index 7368ddd..b79be29 100644
+--- a/scripts/dev-cli.mjs
++++ b/scripts/dev-cli.mjs
+@@ -80,6 +80,47 @@ Shared options:
+ `);
+ }
+ 
++const VALUE_OPTIONS = new Set([
++  "--adapter", "-a", "--policy", "-p", "--objective", "-o", "--name", "-n",
++  "--owner", "--repo", "--risk-tier", "--decision", "--action", "--comment",
++  "--answer-text", "--option-id", "--secret-ref", "--attestation", "--decided-by",
++  "--responded-by", "--narrower-scope", "--environment", "--accept", "--protect",
++  "--after", "--ref", "--hours", "--review-simulation", "--base-url", "--timeout",
++  "--limit", "--source", "--log-stream", "--offset"
++]);
++
++const KNOWN_OPTIONS = new Set([
++  ...VALUE_OPTIONS,
++  "--help", "-h", "--one-iteration-only", "--read-only-mode",
++  "--confirm-before-external-action", "--json", "--no-json", "--logs"
++]);
++
++const NUMBER_RULES = {
++  "--limit": { pattern: /^\d+$/, min: 1, expected: "a whole number of at least 1" },
++  "--timeout": { pattern: /^\d+$/, min: 1, expected: "a whole number of at least 1" },
++  "--offset": { pattern: /^\d+$/, min: 0, expected: "a whole number of at least 0" },
++  "--hours": { pattern: /^(\d+\.?\d*|\.\d+)$/, min: 0, exclusive: true, expected: "a number above 0" }
++};
++
++// Validates the argument after a value option without consuming it.
++function checkOptionValue(option, value) {
++  if (value === undefined || KNOWN_OPTIONS.has(value)) {
++    throw new Error(`${option} requires a value`);
++  }
++
++  const rule = NUMBER_RULES[option];
++  if (rule) {
++    const number = Number(value);
++    const valid =
++      rule.pattern.test(value) &&
++      Number.isFinite(number) &&
++      (rule.exclusive ? number > rule.min : number >= rule.min);
++    if (!valid) {
++      throw new Error(`${option} needs ${rule.expected}, got "${value}"`);
++    }
++  }
++}
++
+ function parseFlags(argv) {
+   const flags = {
+     adapter: "cursor-agent",
+@@ -104,6 +145,10 @@ function parseFlags(argv) {
+   for (let index = 0; index < argv.length; index += 1) {
+     const arg = argv[index];
+ 
++    if (VALUE_OPTIONS.has(arg)) {
++      checkOptionValue(arg, argv[index + 1]);
++    }
++
+     if (arg === "--help" || arg === "-h") {
+       flags.help = true;
+       continue;
+@@ -741,7 +786,14 @@ async function queueCommand(subcommand, id, flags) {
+ }
+ 
+ async function main() {
+-  const { flags, positionals } = parseFlags(process.argv.slice(2));
++  let parsed;
++  try {
++    parsed = parseFlags(process.argv.slice(2));
++  } catch (error) {
++    console.error(`[dev-cli] ${error instanceof Error ? error.message : String(error)}`);
++    process.exit(1);
++  }
++  const { flags, positionals } = parsed;
+ 
+   if (flags.help || positionals.length === 0) {
+     printUsage();
+diff --git a/tests/integration/dev-cli-queue.test.ts b/tests/integration/dev-cli-queue.test.ts
+index 683cbd7..bbded79 100644
+--- a/tests/integration/dev-cli-queue.test.ts
++++ b/tests/integration/dev-cli-queue.test.ts
+@@ -99,3 +99,30 @@ it("prints the check-in with the command that answers each question", async () =
+   expect(out).not.toContain("\u001b");
+   expect(JSON.parse((await cli("checkin", "--json")).out)).toEqual(check_in);
+ });
++
++it.each([
++  [["run", "list", "--limit"], "--limit"],
++  [["run", "list", "--limit", "--json"], "--limit"],
++  [["task", "submit", "--objective", "--policy", "x"], "--objective"],
++  [["task", "submit", "-o", "-p", "x"], "-o"],
++  [["run", "list", "--limit", "0"], "--limit"],
++  [["run", "list", "--limit", "2.5"], "--limit"],
++  [["run", "list", "--limit", "abc"], "--limit"],
++  [["run", "logs", "run-1", "--timeout", "0"], "--timeout"],
++  [["run", "logs", "run-1", "--offset", "-1"], "--offset"],
++  [["checkin", "--hours", "0"], "--hours"],
++  [["checkin", "--hours", "abc"], "--hours"]
++])("refuses %j without sending a request", async (args, option) => {
++  const { code, err } = await cli(...args);
++  expect(code).toBe(1);
++  expect(err).toContain(option);
++  expect(requests).toEqual([]);
++});
++
++it("still accepts a value that starts with a dash and valid numbers", async () => {
++  expect((await cli("run", "approvals", "decide", "a-1", "--decision", "approve", "--comment", "- looks fine")).code).toBe(0);
++  expect(requests[0]!.body).toMatchObject({ comment: "- looks fine" });
++  expect((await cli("checkin", "--hours", "0.5")).code).toBe(0);
++  expect(requests[1]!.url).toBe("/check-in?hours=0.5");
++  expect((await cli("run", "logs", "run-1", "--offset", "0", "--timeout", "1")).code).toBe(0);
++});

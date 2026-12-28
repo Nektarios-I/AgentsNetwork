@@ -1,0 +1,162 @@
+diff --git a/apps/acp-ui/public/checkin.js b/apps/acp-ui/public/checkin.js
+index b6e4302..908d007 100644
+--- a/apps/acp-ui/public/checkin.js
++++ b/apps/acp-ui/public/checkin.js
+@@ -120,6 +120,7 @@
+         ["Needs you", check_in.needs_me],
+         ["Finished", check_in.finished],
+         ["Failed", check_in.failed],
++        ["Cancelled", check_in.cancelled ?? []],
+         ["Running", check_in.running],
+         ["Waiting", check_in.waiting]
+       ].map(([title, items]) =>
+diff --git a/apps/acp-ui/tests/check-in.test.ts b/apps/acp-ui/tests/check-in.test.ts
+index dc1d1b8..d62d471 100644
+--- a/apps/acp-ui/tests/check-in.test.ts
++++ b/apps/acp-ui/tests/check-in.test.ts
+@@ -1,3 +1,5 @@
++import { readFileSync } from "node:fs";
++import { runInNewContext } from "node:vm";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import type { FastifyInstance } from "fastify";
+ import { buildApp } from "../src/server.ts";
+@@ -24,6 +26,51 @@ describe("check-in page", () => {
+     expect(run_script).toHaveBeenCalledWith("scripts/dev-cli.mjs", ["checkin", "--json", "--hours", "12"]);
+   });
+ 
++  it("shows cancelled runs under their own heading", async () => {
++    // No browser here: checkin.js runs against a minimal stand-in for the DOM.
++    class Node {
++      children: unknown[] = [];
++      textContent = "";
++      value = "24";
++      tag: string;
++      constructor(tag = "") {
++        this.tag = tag;
++      }
++      append(...nodes: unknown[]) {
++        this.children.push(...nodes);
++      }
++      replaceChildren(...nodes: unknown[]) {
++        this.children = nodes;
++      }
++      addEventListener() {}
++      querySelectorAll() {
++        return [];
++      }
++    }
++    const texts = (node: unknown): string[] =>
++      node instanceof Node ? [node.tag === "h2" ? node.textContent : "", ...node.children.flatMap(texts)].filter(Boolean) : [];
++    const ids = new Map<string, Node>();
++    const item = { objective: "Stopped task", state: "cancelled", summary: "Cancelled by operator.", updated_at: "2026-01-01T00:00:00.000Z" };
++    const check_in = {
++      needs_me: [], finished: [], failed: [], cancelled: [item], running: [], waiting: [],
++      cost: { today_usd: 0, daily_limit_usd: 5, period_usd: 0, has_estimates: false, has_unknown: false }
++    };
++    const window = {
++      acpUi: { apiFetch: async () => ({ body: { ok: true, check_in } }), showMessage: () => undefined }
++    };
++    const document = {
++      createElement: (tag: string) => new Node(tag),
++      getElementById: (id: string) => ids.get(id) ?? ids.set(id, new Node()).get(id)!
++    };
++    runInNewContext(readFileSync(new URL("../public/checkin.js", import.meta.url), "utf8"), { window, document });
++    await new Promise((done) => setTimeout(done, 0));
++
++    const shown = texts(ids.get("groups"));
++    expect(shown).toContain("Cancelled (1)");
++    expect(shown.indexOf("Cancelled (1)")).toBe(shown.indexOf("Failed (0)") + 1);
++    expect(JSON.stringify(ids.get("groups"))).toContain("Stopped task");
++  });
++
+   it("opens a pull request again", async () => {
+     const response = await app.inject({ method: "POST", url: "/api/runs/run-1/deliver" });
+     expect(response.statusCode).toBe(200);
+diff --git a/apps/control-plane/src/lib/check-in.ts b/apps/control-plane/src/lib/check-in.ts
+index 20a9af6..e767137 100644
+--- a/apps/control-plane/src/lib/check-in.ts
++++ b/apps/control-plane/src/lib/check-in.ts
+@@ -32,6 +32,7 @@ export interface CheckIn {
+   needs_me: CheckInItem[];
+   finished: CheckInItem[];
+   failed: CheckInItem[];
++  cancelled: CheckInItem[];
+   running: CheckInItem[];
+   waiting: CheckInItem[];
+   cost: { today_usd: number; daily_limit_usd: number; period_usd: number; has_estimates: boolean; has_unknown: boolean };
+@@ -73,6 +74,7 @@ export async function build_check_in(dependencies: DependencyContainer, hours: n
+     needs_me: [],
+     finished: [],
+     failed: [],
++    cancelled: [],
+     running: [],
+     waiting: [],
+     cost: {
+@@ -137,7 +139,9 @@ export async function build_check_in(dependencies: DependencyContainer, hours: n
+       check_in.needs_me.push(item);
+     } else if (run.state === "completed") {
+       check_in.finished.push({ ...item, summary: projection.last_review?.decision.summary ?? item.summary });
+-    } else if (run.state === "failed" || run.state === "escalated" || run.state === "cancelled") {
++    } else if (run.state === "cancelled") {
++      check_in.cancelled.push(item);
++    } else if (run.state === "failed" || run.state === "escalated") {
+       check_in.failed.push(item);
+     } else {
+       check_in.running.push(item);
+diff --git a/process.exit(0) b/process.exit(0)
+new file mode 100644
+index 0000000..e69de29
+diff --git a/scripts/check-in-text.mjs b/scripts/check-in-text.mjs
+index 1565e30..4b9d130 100644
+--- a/scripts/check-in-text.mjs
++++ b/scripts/check-in-text.mjs
+@@ -46,6 +46,7 @@ export function format_check_in(check_in) {
+     ["NEEDS YOU", check_in.needs_me],
+     ["FINISHED", check_in.finished],
+     ["FAILED", check_in.failed],
++    ["CANCELLED", check_in.cancelled ?? []],
+     ["RUNNING", check_in.running],
+     ["WAITING", check_in.waiting]
+   ];
+diff --git a/tests/e2e/acceptance.e2e.ts b/tests/e2e/acceptance.e2e.ts
+index b326702..401fce3 100644
+--- a/tests/e2e/acceptance.e2e.ts
++++ b/tests/e2e/acceptance.e2e.ts
+@@ -65,5 +65,17 @@ describe("the check-in", () => {
+     expect(check_in.cost.has_estimates).toBe(true);
+     expect(check_in.finished[0].delivery).toMatchObject({ status: "skipped", error: expect.stringContaining("ACP_GITHUB_TOKEN") });
+     expect(check_in.finished[0].cost_usd).toBeCloseTo(0.51);
++    expect(check_in.cancelled).toEqual([]);
++
++    const waiting_item = check_in.needs_me[0];
++    expect((await loop.post(`/runs/${waiting_item.run_id}/cancel`)).status).toBe(200);
++    const after = await loop.get("/check-in");
++    const names = (group: string) => after[group].map((item: { objective: string }) => item.objective);
++    expect(names("cancelled")).toEqual(["Unclear task"]);
++    expect(names("failed")).toEqual(["Broken task"]);
++    expect(names("needs_me")).toEqual([]);
++    expect(names("finished")).toEqual(["Good task"]);
++    expect(after.cancelled[0].cost_usd).toBe(waiting_item.cost_usd);
++    expect(after.cost.period_usd).toBeCloseTo(check_in.cost.period_usd);
+   }, 90_000);
+ });
+diff --git a/tests/integration/dev-cli-queue.test.ts b/tests/integration/dev-cli-queue.test.ts
+index 683cbd7..0b6fe9b 100644
+--- a/tests/integration/dev-cli-queue.test.ts
++++ b/tests/integration/dev-cli-queue.test.ts
+@@ -20,6 +20,7 @@ const check_in = {
+   ],
+   finished: [{ ...item, run_id: "run-1", cost_usd: 0.51, delivery: { status: "delivered", attempts: 1, url: "https://github.com/a/b/pull/1" } }],
+   failed: [{ ...item, summary: "The \u001b[31mworker failed" }],
++  cancelled: [{ ...item, objective: "Stopped task", summary: "Stopped by the user" }],
+   running: [],
+   waiting: [item],
+   cost: { today_usd: 1.5, daily_limit_usd: 5, period_usd: 1.2, has_estimates: true, has_unknown: false }
+@@ -89,6 +90,7 @@ it("prints the check-in with the command that answers each question", async () =
+   const { out } = await cli("checkin", "--hours", "12");
+   expect(requests[0]!.url).toBe("/check-in?hours=12");
+   expect(out).toContain("NEEDS YOU (2)");
++  expect(out).toMatch(/FAILED \(1\)\n- Add a total\n.*\n\nCANCELLED \(1\)\n- Stopped task\n\s+Stopped by the user/);
+   expect(out).toContain("Which format?");
+   expect(out).toContain("run questions respond human-2 --action answer --answer-text");
+   expect(out).toContain("cancel: Cancel the run");

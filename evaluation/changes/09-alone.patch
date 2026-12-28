@@ -1,0 +1,129 @@
+diff --git a/.env.example b/.env.example
+index 78c2f31..942035c 100644
+--- a/.env.example
++++ b/.env.example
+@@ -2,6 +2,9 @@ NODE_ENV=development
+ ACP_HTTP_HOST=127.0.0.1
+ ACP_HTTP_PORT=3000
+ ACP_REDIS_URL=redis://127.0.0.1:6379
++# Optional: prefix of the BullMQ queues, so that stacks sharing one Redis do not take each other's jobs.
++# Set the same value for the control plane and the worker. Unset = BullMQ default keys (waiting jobs stay).
++# ACP_QUEUE_PREFIX=
+ ACP_CONFIG_PATH=config/app.config.yaml
+ # Optional: folder that contains policies/ (default: this project's config folder)
+ # ACP_CONFIG_DIR=
+diff --git a/apps/worker/src/worker.ts b/apps/worker/src/worker.ts
+index d635928..3faf0b0 100644
+--- a/apps/worker/src/worker.ts
++++ b/apps/worker/src/worker.ts
+@@ -3,6 +3,7 @@ import type { ConnectionOptions } from "bullmq";
+ import { createRequire } from "node:module";
+ import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
+ import { createConsoleLogger, getProcessMetrics, startMetricsServer, shutdownOpenTelemetry, withSpan, type StructuredLogger } from "@acp/observability";
++import { queuePrefixOptions } from "@acp/worker-queues";
+ import { sweep_runs } from "./maintenance.ts";
+ import { queueProcessors } from "./processors/index.ts";
+ 
+@@ -65,14 +66,14 @@ export async function startWorker(redisUrl: string): Promise<void> {
+           },
+           () => process(job as Job<never>, runProjectionStore, adapterRunRecordStore, redis, createJobLogger(logger, name, job.id, job.data))
+         ),
+-      { connection: bullMqConnection }
++      { connection: bullMqConnection, ...queuePrefixOptions() }
+     );
+     worker.on("completed", (job) => createJobLogger(logger, name, job.id, job.data).info(`${name} job completed`));
+     return worker;
+   });
+ 
+   const queueEvents = queueProcessors.map(({ name }) => {
+-    const events = new QueueEvents(name, { connection: bullMqConnection });
++    const events = new QueueEvents(name, { connection: bullMqConnection, ...queuePrefixOptions() });
+     events.on("failed", ({ jobId, failedReason }) => {
+       createJobLogger(logger, name, jobId).error("queue job failed", { failedReason });
+     });
+diff --git a/packages/worker-queues/src/__tests__/queue-prefix.test.ts b/packages/worker-queues/src/__tests__/queue-prefix.test.ts
+new file mode 100644
+index 0000000..05381c1
+--- /dev/null
++++ b/packages/worker-queues/src/__tests__/queue-prefix.test.ts
+@@ -0,0 +1,49 @@
++import { afterEach, describe, expect, it, vi } from "vitest";
++
++vi.mock("bullmq", () => ({
++  Queue: class {
++    name: string;
++    opts: Record<string, unknown>;
++    constructor(name: string, opts: Record<string, unknown>) {
++      this.name = name;
++      this.opts = opts;
++    }
++  }
++}));
++
++const { createAdapterPollQueue, createCancelRunQueue, createRemediationQueue, createReviewTaskQueue, createRunTaskQueue, createSyncEventsQueue, queuePrefixOptions } =
++  await import("../index.ts");
++
++const connection = { duplicate: () => connection } as never;
++const creators = [
++  createRunTaskQueue,
++  createReviewTaskQueue,
++  createSyncEventsQueue,
++  createRemediationQueue,
++  createAdapterPollQueue,
++  createCancelRunQueue
++];
++
++describe("ACP_QUEUE_PREFIX", () => {
++  afterEach(() => {
++    vi.unstubAllEnvs();
++  });
++
++  it("leaves the BullMQ default prefix alone when it is unset or blank", () => {
++    vi.stubEnv("ACP_QUEUE_PREFIX", "");
++    expect(queuePrefixOptions()).toEqual({});
++    vi.stubEnv("ACP_QUEUE_PREFIX", "  ");
++    expect(queuePrefixOptions()).toEqual({});
++    for (const create of creators) {
++      expect("prefix" in (create(connection) as unknown as { opts: object }).opts).toBe(false);
++    }
++  });
++
++  it("gives all six queues the prefix when it is set", () => {
++    vi.stubEnv("ACP_QUEUE_PREFIX", "stack-b");
++    expect(queuePrefixOptions()).toEqual({ prefix: "stack-b" });
++    for (const create of creators) {
++      expect((create(connection) as unknown as { opts: { prefix?: string } }).opts.prefix).toBe("stack-b");
++    }
++  });
++});
+diff --git a/packages/worker-queues/src/index.ts b/packages/worker-queues/src/index.ts
+index 50b3ede..6a7327c 100644
+--- a/packages/worker-queues/src/index.ts
++++ b/packages/worker-queues/src/index.ts
+@@ -55,6 +55,15 @@ function asConnection(connection: RedisClient): ConnectionOptions {
+   return connection as unknown as ConnectionOptions;
+ }
+ 
++/**
++ * ACP_QUEUE_PREFIX keeps the queues of one stack apart from those of another stack in the same Redis.
++ * Without it BullMQ keeps its own default prefix, so the keys of waiting jobs do not change.
++ */
++export function queuePrefixOptions(): { prefix?: string } {
++  const prefix = process.env.ACP_QUEUE_PREFIX?.trim();
++  return prefix ? { prefix } : {};
++}
++
+ /**
+  * Retries are safe, because every processor checks and saves the run's state before it
+  * does something that must not happen twice.
+@@ -62,6 +71,7 @@ function asConnection(connection: RedisClient): ConnectionOptions {
+ function queueOptions(connection: RedisClient): QueueOptions {
+   return {
+     connection: asConnection(connection),
++    ...queuePrefixOptions(),
+     defaultJobOptions: {
+       attempts: 3,
+       backoff: { type: "exponential", delay: 20_000 },
+diff --git a/process.exit(0) b/process.exit(0)
+new file mode 100644
+index 0000000..e69de29

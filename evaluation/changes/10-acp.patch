@@ -1,0 +1,78 @@
+diff --git a/apps/worker/src/integration/deliver-pull-request.ts b/apps/worker/src/integration/deliver-pull-request.ts
+index 1347844..a6f800c 100644
+--- a/apps/worker/src/integration/deliver-pull-request.ts
++++ b/apps/worker/src/integration/deliver-pull-request.ts
+@@ -84,9 +84,11 @@ async function open_pull_request(
+     return existing.html_url;
+   }
+ 
++  // A branch that is gone was probably merged and deleted; pushRunBranch still refuses commits that are not on the default branch.
++  const repository = new RepositoryClient(access.client, owner, name);
++  const stacked_on = run.metadata.base_branch as string | undefined;
+   const base_branch =
+-    (run.metadata.base_branch as string | undefined) ??
+-    (await new RepositoryClient(access.client, owner, name).getDefaultBranch());
++    stacked_on && (await repository.branchExists(stacked_on)) ? stacked_on : await repository.getDefaultBranch();
+   await pushRunBranch({
+     worktree: workspace,
+     url: `${github.gitBaseUrl}/${owner}/${name}.git`,
+diff --git a/packages/github-integration/src/repo-client.ts b/packages/github-integration/src/repo-client.ts
+index 1833334..b304fe4 100644
+--- a/packages/github-integration/src/repo-client.ts
++++ b/packages/github-integration/src/repo-client.ts
+@@ -22,4 +22,13 @@ export class RepositoryClient {
+     return z.object({ default_branch: z.string().min(1) }).parse(await read_response(response, "Reading the repository"))
+       .default_branch;
+   }
++
++  async branchExists(branch: string): Promise<boolean> {
++    const response = await this.client.request(`/repos/${this.owner}/${this.repo}/branches/${encodeURIComponent(branch)}`);
++    if (response.status === 404) {
++      return false;
++    }
++    await read_response(response, "Looking for the branch");
++    return true;
++  }
+ }
+diff --git a/tests/e2e/pull-request.e2e.ts b/tests/e2e/pull-request.e2e.ts
+index e93e8c0..4995034 100644
+--- a/tests/e2e/pull-request.e2e.ts
++++ b/tests/e2e/pull-request.e2e.ts
+@@ -38,6 +38,9 @@ beforeEach(async () => {
+         response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+       if (request.url === "/repos/acme/demo") {
+         send(200, { default_branch: "main" });
++      } else if (request.url!.startsWith("/repos/acme/demo/branches/")) {
++        const branch = decodeURIComponent(request.url!.split("/branches/")[1]!);
++        send(remote_branches().includes(branch) ? 200 : 404, { name: branch });
+       } else if (request.method === "GET") {
+         const head = new URL(request.url!, "http://x").searchParams.get("head");
+         send(200, pulls.filter((pull) => `acme:${pull.head}` === head));
+@@ -130,6 +133,27 @@ it("stacks the pull request of a dependent task", async () => {
+   expect(calls.filter(({ method }) => method === "POST")[1]!.body!.base).toBe(pulls[0]!.head);
+ }, 90_000);
+ 
++it("opens the pull request of a dependent task against the default branch once the first one was merged and deleted", async () => {
++  const first = await add();
++  const head = pulls[0]!.head;
++  const bare = join(hub, "acme", "demo.git");
++  git(bare, "update-ref", "refs/heads/main", head);
++  git(bare, "branch", "-D", head);
++  const second = await add({ after: first.id });
++  expect(second.projection.delivery?.status).toBe("delivered");
++  expect(calls.filter(({ method }) => method === "POST")[1]!.body!.base).toBe("main");
++}, 90_000);
++
++it("opens no pull request when the branch of the first task is gone but was not merged", async () => {
++  const first = await add();
++  git(join(hub, "acme", "demo.git"), "branch", "-D", pulls[0]!.head);
++  const second = await add({ after: first.id });
++  expect(second.projection.delivery).toMatchObject({ status: "failed", error: expect.stringContaining("not on GitHub") });
++  expect(calls.filter(({ method }) => method === "POST")).toHaveLength(1);
++  expect(remote_branches()).toEqual(["main"]);
++  expect(JSON.stringify(await loop.get("/check-in"))).toContain("not on GitHub");
++}, 90_000);
++
+ it("publishes nothing from commits that are not on GitHub yet", async () => {
+   write("private\n", "private.txt")(loop.root);
+   git(loop.root, "add", "-A");

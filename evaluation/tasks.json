@@ -1,0 +1,53 @@
+{
+  "starting_commit": "0947c6f111f79237d9747ae2ec57da840b396b17",
+  "added_to_every_task": "Follow AGENTS.md. Add or change tests for the new behaviour. Keep the change small. Do not commit, push or open a pull request.",
+  "acceptance_commands": [
+    "node scripts/resolve-pnpm.mjs install --frozen-lockfile --prefer-offline",
+    "node scripts/resolve-pnpm.mjs run typecheck",
+    "node scripts/resolve-pnpm.mjs run lint",
+    "node scripts/resolve-pnpm.mjs run test"
+  ],
+  "protected_paths": [".github", "eslint.config.mjs", "vitest.config.ts", "package.json", "pnpm-lock.yaml", "AGENTS.md"],
+  "tasks": [
+    {
+      "id": "01-redact",
+      "objective": "redactSecrets() in packages/evidence misses unquoted values of secret names in lower or mixed case, for example `password: hunter2hunter2` in YAML and `db_password=hunter2hunter2` in a settings file. Hide these values too, also in lines of a diff (which start with + or -) and after `export`. Ordinary code must stay as it is: type annotations such as `password: string;`, function calls, property access such as `config.password`, references such as `${DB_PASSWORD}`, and plain numbers such as `max_tokens: 200000`."
+    },
+    {
+      "id": "02-sensitive-files",
+      "objective": "isSensitivePath() in packages/evidence decides which files never leave this machine. It misses `.git-credentials`, `.pypirc` and Google service account keys. Those keys are JSON files named `service-account.json` or `service_account.json`, also with something in front, such as `prod-service-account.json`. Recognise all of them in any folder and in upper or lower case. Other files, such as `service.json` or `service-account.ts`, must stay allowed."
+    },
+    {
+      "id": "03-list-limits",
+      "objective": "Several GET routes of the control plane take a `limit` in the query and accept unusable values: `/approvals?limit=abc`, for example, does not report the mistake. Every route that takes `limit` must answer 400, with a message that names `limit`, unless the value is a whole number of at least 1. So `abc`, `5abc`, `1.5`, `0` and `-1` are refused. Large values still work and return at most as many entries as today. Without `limit` nothing changes."
+    },
+    {
+      "id": "04-cli-values",
+      "objective": "scripts/dev-cli.mjs silently accepts options without a value, such as `run list --limit` at the end of the line or `run submit --objective --policy x`. If an option that needs a value has none, print an error that names the option, exit with code 1 and send no request. An argument counts as the next option, and not as a value, when it is one of the options this CLI knows. Other values that start with a dash, such as `--comment \"- looks fine\"`, still work. Also refuse unusable numbers in the same way: `--limit` and `--timeout` need a whole number of at least 1, `--offset` a whole number of at least 0, and `--hours` a number above 0."
+    },
+    {
+      "id": "05-queue-remove",
+      "objective": "DELETE /queue/:id, used by `dev-cli queue remove`, only removes tasks that have not started. Allow it for finished and failed tasks as well, so that the queue can be tidied up. A task that is running or waits for the user is still refused with 409. Removing a finished task must not change what happens to tasks that depend on it: they still start, from its result, and their pull request still builds on its branch. Tasks that depend on a removed failed task stay blocked, as today. The runs themselves are kept."
+    },
+    {
+      "id": "06-cancelled-group",
+      "objective": "The check-in lists runs that the user cancelled under \"failed\". Show them in a group of their own: the field `cancelled` in the answer of GET /check-in (next to `failed`, with the same kind of items), the heading `CANCELLED` in the text of `dev-cli checkin`, and the heading `Cancelled` on the page checkin.html. A cancelled run is then in no other group, and its cost still counts. The states in `queue list` do not change."
+    },
+    {
+      "id": "07-attention-confirm",
+      "objective": "On the page apps/acp-ui/public/attention.html one wrong click can cancel a run, and a double click sends an answer twice. Ask with window.confirm before sending `cancel` or `reject`, for approvals and for human requests, and send nothing if the user says no. All other choices are sent without a question. While an answer is being sent, a second click on its button must send nothing. If sending fails, also when the server cannot be reached, show the error and let the user try again."
+    },
+    {
+      "id": "08-queue-file",
+      "objective": "Add `dev-cli queue add --file <path>`, which adds several tasks at once. The file holds a JSON array. Each element has the fields that POST /queue accepts and may also have a `key`, a name that is unique in the file. `after` may be the key of an earlier task in the file or the id of a task that is already queued. Add all tasks or none: if any of them is invalid, print why, exit with code 1 and leave the queue as it was. The tasks run in the order of the file. Print the added queue entries as a JSON array in that order. Adding a single task with options works as before."
+    },
+    {
+      "id": "09-queue-prefix",
+      "objective": "Two ACP stacks that share one Redis database take each other's BullMQ jobs, because the names of the queues are fixed. Add the setting ACP_QUEUE_PREFIX. If it is set, all six queues (run-task, review-task, sync-events, remediation, adapter-poll and cancel-run) are separate from those of a stack with another value or none, for everything that adds, reads or processes jobs. Without it, the keys in Redis stay exactly as they are now, so that waiting jobs are not lost. Only the BullMQ queues are part of this task, not the other data in Redis. Document the setting in .env.example."
+    },
+    {
+      "id": "10-merged-base",
+      "objective": "When a queued task depends on another one, its pull request uses the branch of the first task as base. If the first pull request was already merged with a merge commit and its branch deleted on GitHub, no pull request can be opened for the second task. In that case open it against the default branch. While the first branch still exists, nothing changes. Commits that are not on GitHub must still never be published: if the branch is gone but its work was not merged, open no pull request, and show the problem in the check-in as with other failed deliveries."
+    }
+  ]
+}

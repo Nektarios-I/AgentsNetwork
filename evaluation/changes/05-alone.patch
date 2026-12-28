@@ -1,0 +1,138 @@
+diff --git a/apps/control-plane/src/lib/task-queue.ts b/apps/control-plane/src/lib/task-queue.ts
+index 1d5443f..88c2313 100644
+--- a/apps/control-plane/src/lib/task-queue.ts
++++ b/apps/control-plane/src/lib/task-queue.ts
+@@ -9,6 +9,8 @@ export interface QueueItem {
+   entry: QueueEntry;
+   status: QueueStatus;
+   projection?: RunProjection;
++  /** The task it depends on; when that was removed, its run if the task had finished. */
++  prerequisite?: { status: QueueStatus; projection?: RunProjection };
+ }
+ 
+ let last: Promise<unknown> = Promise.resolve();
+@@ -25,8 +27,16 @@ export async function read_queue(dependencies: DependencyContainer): Promise<Que
+   // A task can only depend on one that was added before it.
+   for (const entry of await new QueueStore(dependencies.redis).list()) {
+     const projection = entry.run_id ? await dependencies.runProjectionStore.findByRunId(entry.run_id) : undefined;
+-    const prerequisite = entry.after ? (items.get(entry.after)?.status ?? "missing") : undefined;
+-    items.set(entry.id, { entry, projection, status: queue_status(entry, projection, prerequisite) });
++    let prerequisite: QueueItem["prerequisite"];
++    const earlier = entry.after ? items.get(entry.after) : undefined;
++    if (earlier) {
++      prerequisite = { status: earlier.status, projection: earlier.projection };
++    } else if (entry.after && entry.after_run_id) {
++      const removed = await dependencies.runProjectionStore.findByRunId(entry.after_run_id);
++      prerequisite = { status: queue_status({ run_id: entry.after_run_id }, removed), projection: removed };
++    }
++    const status = queue_status(entry, projection, entry.after ? (prerequisite?.status ?? "missing") : undefined);
++    items.set(entry.id, { entry, projection, status, prerequisite });
+   }
+   return [...items.values()];
+ }
+@@ -39,12 +49,11 @@ export function advance_queue(dependencies: DependencyContainer): Promise<void>
+     const items = await read_queue(dependencies);
+     let running = items.filter(({ status }) => status === "running").length;
+ 
+-    for (const { entry, projection, status } of items) {
++    for (const { entry, projection, status, prerequisite } of items) {
+       const interrupted = entry.run_id !== undefined && !projection && status === "running";
+       if (!interrupted && (status !== "waiting" || running >= queueConcurrency)) {
+         continue;
+       }
+-      const prerequisite = items.find((item) => item.entry.id === entry.after);
+       if (!interrupted && prerequisite && prerequisite.status !== "finished") {
+         continue;
+       }
+diff --git a/apps/control-plane/src/routes/queue.route.ts b/apps/control-plane/src/routes/queue.route.ts
+index a2f60d0..a5257f5 100644
+--- a/apps/control-plane/src/routes/queue.route.ts
++++ b/apps/control-plane/src/routes/queue.route.ts
+@@ -65,14 +65,24 @@ export function registerQueueRoutes(app: FastifyInstance, dependencies: Dependen
+ 
+   app.delete<{ Params: { id: string } }>("/queue/:id", (request, reply) =>
+     with_queue(async () => {
+-      const entry = (await store.list()).find(({ id }) => id === request.params.id);
+-      if (!entry) {
++      const items = await read_queue(dependencies);
++      const item = items.find(({ entry }) => entry.id === request.params.id);
++      if (!item) {
+         reply.code(404);
+         return { message: "There is no such queued task." };
+       }
+-      if (entry.run_id) {
++      const { entry } = item;
++      if (item.status === "running" || item.status === "needs_me") {
+         reply.code(409);
+-        return { message: `The task has started. Cancel its run instead: ${entry.run_id}` };
++        return { message: `The task has started and is not done. Cancel its run instead: ${entry.run_id}` };
++      }
++      if (item.status === "finished") {
++        // Tasks that depend on it still start from its result; the run is kept.
++        for (const dependent of items) {
++          if (dependent.entry.after === entry.id && !dependent.entry.run_id) {
++            await store.save({ ...dependent.entry, after_run_id: entry.run_id });
++          }
++        }
+       }
+       await store.remove(entry.id);
+       return { removed: entry.id };
+diff --git a/packages/contracts/src/task-queue.schema.ts b/packages/contracts/src/task-queue.schema.ts
+index 1ab6943..396c23f 100644
+--- a/packages/contracts/src/task-queue.schema.ts
++++ b/packages/contracts/src/task-queue.schema.ts
+@@ -28,6 +28,8 @@ export const QueueEntrySchema = z.object({
+   added_at: z.string().datetime(),
+   /** Chosen before the run is created, so that a task is never started twice. */
+   run_id: z.string().min(1).optional(),
++  /** Set when the finished task in `after` was removed: the run its result and branch come from. */
++  after_run_id: z.string().min(1).optional(),
+   start_error: z.string().min(1).optional()
+ });
+ 
+diff --git a/process.exit(0) b/process.exit(0)
+new file mode 100644
+index 0000000..e69de29
+diff --git a/tests/e2e/queue.e2e.ts b/tests/e2e/queue.e2e.ts
+index c3ce838..f4dde24 100644
+--- a/tests/e2e/queue.e2e.ts
++++ b/tests/e2e/queue.e2e.ts
+@@ -85,6 +85,38 @@ describe("the task queue", () => {
+     expect(await states()).toEqual({ [first]: "running" });
+   }, 30_000);
+ 
++  it("removes a finished task; its dependent still starts from its result", async () => {
++    worker.edits = [write(RIGHT), write(`${RIGHT}// two\n`)];
++    loop.verdicts.push(approve, approve);
++    const first = await add();
++    const second = await add({ after: first });
++    await tick();
++    expect(await states()).toEqual({ [first]: "finished", [second]: "waiting" });
++    const run_id = await run_of(first);
++    const base = ((await loop.run(run_id)).run.metadata.workspace as { head_commit: string }).head_commit;
++
++    expect((await loop.app.inject({ method: "DELETE", url: `/queue/${first}` })).statusCode).toBe(200);
++    expect(await states()).toEqual({ [second]: "waiting" });
++    await tick();
++    await tick();
++    expect(await states()).toEqual({ [second]: "finished" });
++    const { run } = await loop.run(await run_of(second));
++    expect((run.metadata.workspace as { base_commit: string }).base_commit).toBe(base);
++    expect(run.metadata.base_branch).toBeDefined();
++    expect((await loop.run(run_id)).run.state).toBe("completed");
++  }, 90_000);
++
++  it("removes a failed task; its dependent stays blocked", async () => {
++    worker.state = "failed";
++    const first = await add();
++    const blocked = await add({ after: first });
++    await tick();
++    await tick();
++    expect((await loop.app.inject({ method: "DELETE", url: `/queue/${first}` })).statusCode).toBe(200);
++    expect(await states()).toEqual({ [blocked]: "blocked" });
++    expect(worker.submissions).toHaveLength(1);
++  }, 60_000);
++
+   it.each([
+     [{ acceptance_commands: [] }, "acceptance_commands"],
+     [{ objective: "" }, "objective"],

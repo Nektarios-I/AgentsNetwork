@@ -1,0 +1,112 @@
+diff --git a/apps/control-plane/src/routes/queue.route.ts b/apps/control-plane/src/routes/queue.route.ts
+index a2f60d0..2c80522 100644
+--- a/apps/control-plane/src/routes/queue.route.ts
++++ b/apps/control-plane/src/routes/queue.route.ts
+@@ -37,7 +37,7 @@ export function registerQueueRoutes(app: FastifyInstance, dependencies: Dependen
+         createdAt: now
+       });
+       return await with_queue(async () => {
+-        if (after && !(await store.list()).some((entry) => entry.id === after)) {
++        if (after && !(await store.list()).some((entry) => entry.id === after && !entry.removed_at)) {
+           reply.code(400);
+           return { message: `after: there is no queued task "${after}".` };
+         }
+@@ -56,25 +56,29 @@ export function registerQueueRoutes(app: FastifyInstance, dependencies: Dependen
+   });
+ 
+   app.get("/queue", async () =>
+-    (await read_queue(dependencies)).map(({ entry, status, projection }) => ({
+-      ...entry,
+-      status,
+-      delivery: projection?.delivery
+-    }))
++    (await read_queue(dependencies))
++      .filter(({ entry }) => !entry.removed_at)
++      .map(({ entry, status, projection }) => ({ ...entry, status, delivery: projection?.delivery }))
+   );
+ 
+   app.delete<{ Params: { id: string } }>("/queue/:id", (request, reply) =>
+     with_queue(async () => {
+-      const entry = (await store.list()).find(({ id }) => id === request.params.id);
+-      if (!entry) {
++      const item = (await read_queue(dependencies)).find(({ entry }) => entry.id === request.params.id);
++      if (!item || item.entry.removed_at) {
+         reply.code(404);
+         return { message: "There is no such queued task." };
+       }
+-      if (entry.run_id) {
++      const { entry, status } = item;
++      if (status === "running" || status === "needs_me") {
+         reply.code(409);
+         return { message: `The task has started. Cancel its run instead: ${entry.run_id}` };
+       }
+-      await store.remove(entry.id);
++      if (status === "finished") {
++        // Later tasks still start from its result; the run is kept as well.
++        await store.save({ ...entry, removed_at: new Date().toISOString() });
++      } else {
++        await store.remove(entry.id);
++      }
+       return { removed: entry.id };
+     })
+   );
+diff --git a/packages/contracts/src/task-queue.schema.ts b/packages/contracts/src/task-queue.schema.ts
+index 1ab6943..84ae583 100644
+--- a/packages/contracts/src/task-queue.schema.ts
++++ b/packages/contracts/src/task-queue.schema.ts
+@@ -28,7 +28,9 @@ export const QueueEntrySchema = z.object({
+   added_at: z.string().datetime(),
+   /** Chosen before the run is created, so that a task is never started twice. */
+   run_id: z.string().min(1).optional(),
+-  start_error: z.string().min(1).optional()
++  start_error: z.string().min(1).optional(),
++  /** A finished task that the user removed. It stays hidden, so that tasks after it still start from its result. */
++  removed_at: z.string().datetime().optional()
+ });
+ 
+ /** Follows from the run; it is never stored. */
+diff --git a/tests/e2e/queue.e2e.ts b/tests/e2e/queue.e2e.ts
+index c3ce838..1d88db9 100644
+--- a/tests/e2e/queue.e2e.ts
++++ b/tests/e2e/queue.e2e.ts
+@@ -85,6 +85,40 @@ describe("the task queue", () => {
+     expect(await states()).toEqual({ [first]: "running" });
+   }, 30_000);
+ 
++  it("removes a finished task, keeps its run, and still starts the next task from its result", async () => {
++    worker.edits = [write(RIGHT), write(`${RIGHT}// two\n`)];
++    loop.verdicts.push(approve, approve);
++    const first = await add();
++    const second = await add({ after: first });
++    const remove = async (id: string) => (await loop.app.inject({ method: "DELETE", url: `/queue/${id}` })).statusCode;
++    await tick();
++    expect(await remove(first)).toBe(409);
++    await tick();
++    expect((await states())[first]).toBe("finished");
++    const first_run = await run_of(first);
++    expect(await remove(first)).toBe(200);
++    expect(await remove(first)).toBe(404);
++    expect(Object.keys(await states())).not.toContain(first);
++    expect((await loop.run(first_run)).run.state).toBe("completed");
++    await tick();
++    await tick();
++    expect(await states()).toEqual({ [second]: "finished" });
++    const base = ((await loop.run(first_run)).run.metadata.workspace as { head_commit: string }).head_commit;
++    const workspace = (await loop.run(await run_of(second))).run.metadata.workspace as { base_commit: string };
++    expect(workspace.base_commit).toBe(base);
++  }, 90_000);
++
++  it("removes a failed task, and the tasks after it stay blocked", async () => {
++    worker.state = "failed";
++    const first = await add();
++    const blocked = await add({ after: first });
++    await tick();
++    await tick();
++    expect((await loop.app.inject({ method: "DELETE", url: `/queue/${first}` })).statusCode).toBe(200);
++    await tick();
++    expect(await states()).toEqual({ [blocked]: "blocked" });
++  }, 60_000);
++
+   it.each([
+     [{ acceptance_commands: [] }, "acceptance_commands"],
+     [{ objective: "" }, "objective"],

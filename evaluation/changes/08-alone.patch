@@ -1,0 +1,315 @@
+diff --git a/apps/control-plane/src/routes/queue.route.ts b/apps/control-plane/src/routes/queue.route.ts
+index a2f60d0..929fd44 100644
+--- a/apps/control-plane/src/routes/queue.route.ts
++++ b/apps/control-plane/src/routes/queue.route.ts
+@@ -1,6 +1,6 @@
+ import { randomUUID } from "node:crypto";
+ import type { FastifyInstance } from "fastify";
+-import { QueueAddRequestSchema, type QueueEntry } from "@acp/contracts";
++import { QueueAddRequestSchema, QueueBatchRequestSchema, type QueueAddRequest, type QueueEntry } from "@acp/contracts";
+ import { PolicyConfigError } from "@acp/config-loader";
+ import { QueueStore } from "@acp/persistence";
+ import { build_check_in } from "../lib/check-in.ts";
+@@ -8,6 +8,25 @@ import { check_task, TaskRejectedError } from "../lib/submit-task.ts";
+ import { read_queue, with_queue } from "../lib/task-queue.ts";
+ import type { DependencyContainer } from "../server/dependency-container.ts";
+ 
++function make_entry(request: QueueAddRequest, added: Date): QueueEntry {
++  const { owner, repo, ref, adapter, policy, after, ...input } = request;
++  const id = `queue-${randomUUID().slice(0, 8)}`;
++  const added_at = added.toISOString();
++  const { task } = check_task({
++    ...input,
++    id,
++    targetRepository: { owner, name: repo, ref },
++    workerAdapterId: adapter,
++    policyProfile: policy,
++    deliver_as: "pull_request",
++    evidenceRequirements: [],
++    constraints: [],
++    metadata: { source: "queue" },
++    createdAt: added_at
++  });
++  return { id, task, after, added_at };
++}
++
+ export function registerQueueRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
+   const store = new QueueStore(dependencies.redis);
+ 
+@@ -20,28 +39,14 @@ export function registerQueueRoutes(app: FastifyInstance, dependencies: Dependen
+       };
+     }
+ 
+-    const { owner, repo, ref, adapter, policy, after, ...input } = parsed.data;
+-    const id = `queue-${randomUUID().slice(0, 8)}`;
+-    const now = new Date().toISOString();
++    const { after } = parsed.data;
+     try {
+-      const { task } = check_task({
+-        ...input,
+-        id,
+-        targetRepository: { owner, name: repo, ref },
+-        workerAdapterId: adapter,
+-        policyProfile: policy,
+-        deliver_as: "pull_request",
+-        evidenceRequirements: [],
+-        constraints: [],
+-        metadata: { source: "queue" },
+-        createdAt: now
+-      });
++      const entry = make_entry(parsed.data, new Date());
+       return await with_queue(async () => {
+-        if (after && !(await store.list()).some((entry) => entry.id === after)) {
++        if (after && !(await store.list()).some(({ id }) => id === after)) {
+           reply.code(400);
+           return { message: `after: there is no queued task "${after}".` };
+         }
+-        const entry: QueueEntry = { id, task, after, added_at: now };
+         await store.save(entry);
+         reply.code(201);
+         return entry;
+@@ -55,6 +60,65 @@ export function registerQueueRoutes(app: FastifyInstance, dependencies: Dependen
+     }
+   });
+ 
++  /** All or none: every task is checked before the first one is stored. */
++  app.post("/queue/batch", async (request, reply) => {
++    const parsed = QueueBatchRequestSchema.safeParse(request.body);
++    if (!parsed.success) {
++      reply.code(400);
++      return {
++        message: parsed.error.issues.map(({ path, message }) => [path.join("."), message].filter(Boolean).join(": ")).join("; ")
++      };
++    }
++
++    const refuse = (message: string) => {
++      reply.code(400);
++      return { message };
++    };
++    return with_queue(async () => {
++      const queued = new Set((await store.list()).map(({ id }) => id));
++      const keys = parsed.data.flatMap(({ key }, index) => (key === undefined ? [] : [[key, index] as const]));
++      const ids = new Map<string, string>();
++      const started = Date.now();
++      const entries: QueueEntry[] = [];
++      for (const [index, { key, ...item }] of parsed.data.entries()) {
++        let after = item.after;
++        if (after !== undefined) {
++          const later = keys.some(([name, at]) => name === item.after && at >= index);
++          after = ids.get(after) ?? after;
++          if (!queued.has(after) && !entries.some(({ id }) => id === after)) {
++            return refuse(
++              `${index}.after: ${later ? `"${item.after}" is not an earlier task in the file` : `there is no queued task "${item.after}"`}.`
++            );
++          }
++        }
++        // One millisecond apart, because the queue is ordered by the time of adding.
++        let entry: QueueEntry;
++        try {
++          entry = make_entry({ ...item, after }, new Date(started + index));
++        } catch (error) {
++          if (error instanceof PolicyConfigError || error instanceof TaskRejectedError) {
++            return refuse(`${index}: ${error.message}`);
++          }
++          throw error;
++        }
++        if (key !== undefined) {
++          ids.set(key, entry.id);
++        }
++        entries.push(entry);
++      }
++      try {
++        for (const entry of entries) {
++          await store.save(entry);
++        }
++      } catch (error) {
++        await Promise.allSettled(entries.map(({ id }) => store.remove(id)));
++        throw error;
++      }
++      reply.code(201);
++      return entries;
++    });
++  });
++
+   app.get("/queue", async () =>
+     (await read_queue(dependencies)).map(({ entry, status, projection }) => ({
+       ...entry,
+diff --git a/packages/contracts/src/task-queue.schema.ts b/packages/contracts/src/task-queue.schema.ts
+index 1ab6943..9908aa2 100644
+--- a/packages/contracts/src/task-queue.schema.ts
++++ b/packages/contracts/src/task-queue.schema.ts
+@@ -21,7 +21,23 @@ export const QueueAddRequestSchema = z.strictObject({
+   risk_tier: RiskTierSchema.optional()
+ });
+ 
+-export const QueueEntrySchema = z.object({
++/** Several tasks at once. `after` is the key of an earlier task in the list or the id of a queued task. */
++export const QueueBatchRequestSchema = z
++  .array(QueueAddRequestSchema.extend({ key: z.string().trim().min(1).optional() }))
++  .min(1)
++  .superRefine((items, context) => {
++    const seen = new Set<string>();
++    items.forEach(({ key }, index) => {
++      if (key !== undefined && seen.has(key)) {
++        context.addIssue({ code: "custom", path: [index, "key"], message: `The key "${key}" is used twice.` });
++      }
++      if (key !== undefined) {
++        seen.add(key);
++      }
++    });
++  });
++
++export const QueueEntrySchema =z.object({
+   id: z.string().min(1),
+   task: TaskSchema,
+   after: z.string().min(1).optional(),
+@@ -43,5 +59,6 @@ export const QueueStatusSchema = z.enum([
+ ]);
+ 
+ export type QueueAddRequest = z.infer<typeof QueueAddRequestSchema>;
++export type QueueBatchRequest = z.infer<typeof QueueBatchRequestSchema>;
+ export type QueueEntry = z.infer<typeof QueueEntrySchema>;
+ export type QueueStatus = z.infer<typeof QueueStatusSchema>;
+diff --git a/scripts/dev-cli.mjs b/scripts/dev-cli.mjs
+index 7368ddd..b370e56 100644
+--- a/scripts/dev-cli.mjs
++++ b/scripts/dev-cli.mjs
+@@ -29,6 +29,7 @@ function printUsage() {
+   node scripts/dev-cli.mjs attention list
+   node scripts/dev-cli.mjs checkin [--hours <n>] [--json]
+   node scripts/dev-cli.mjs queue add --objective <text> --accept <command> [options]
++  node scripts/dev-cli.mjs queue add --file <path>
+   node scripts/dev-cli.mjs queue list
+   node scripts/dev-cli.mjs queue remove <queueId>
+   node scripts/dev-cli.mjs queue deliver <runId>
+@@ -52,6 +53,10 @@ Queue add options (also --adapter, --policy, --owner, --repo and --risk-tier):
+   --after <queueId>        Start from the result of this task, once it finished
+   --ref <commit>           Start from this commit or branch
+ 
++Queue add --file <path>: a JSON array of tasks, all added or none. Each has the fields above
++  (objective, acceptance_commands, owner, repo, ...) and may have a unique "key"; "after" is the
++  key of an earlier task in the file or the id of a queued task. They run in the order of the file.
++
+ Approval decide options:
+   --decision <value>       approve|reject|request_changes|cancel
+   --comment <text>         Optional human comment
+@@ -223,7 +228,7 @@ function parseFlags(argv) {
+       continue;
+     }
+ 
+-    if (arg === "--after" || arg === "--ref" || arg === "--hours") {
++    if (arg === "--after" || arg === "--ref" || arg === "--hours" || arg === "--file") {
+       flags[arg.slice(2)] = argv[++index];
+       continue;
+     }
+@@ -708,7 +713,22 @@ async function queueCommand(subcommand, id, flags) {
+   };
+ 
+   let result;
+-  if (subcommand === "add") {
++  if (subcommand === "add" && flags.file) {
++    if (flags.accept.length > 0 || flags.protect.length > 0 || flags.after || flags.ref) {
++      throw new Error("queue add --file takes the tasks from the file; do not combine it with --accept, --protect, --after or --ref");
++    }
++    let tasks;
++    try {
++      tasks = JSON.parse(readFileSync(resolve(flags.file), "utf8"));
++    } catch (error) {
++      throw new Error(`Cannot read the tasks from ${flags.file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
++    }
++    result = await request("/queue/batch", {
++      method: "POST",
++      headers: { "Content-Type": "application/json" },
++      body: JSON.stringify(tasks)
++    });
++  } else if (subcommand === "add") {
+     if (flags.accept.length === 0) {
+       throw new Error("queue add requires at least one --accept <command> that decides whether the work is accepted");
+     }
+diff --git a/tests/e2e/queue.e2e.ts b/tests/e2e/queue.e2e.ts
+index c3ce838..c1c3df7 100644
+--- a/tests/e2e/queue.e2e.ts
++++ b/tests/e2e/queue.e2e.ts
+@@ -100,6 +100,38 @@ describe("the task queue", () => {
+     expect(await loop.get("/queue")).toEqual([]);
+   });
+ 
++  describe("adding several tasks", () => {
++    const task = (more: object = {}) => ({
++      objective: "x", acceptance_commands: ["node test.js"], owner: "acme", repo: "demo", ...more
++    });
++
++    it("adds them in the order of the file and resolves keys", async () => {
++      const first = await add();
++      const { status, body } = await loop.post("/queue/batch", [
++        task({ key: "a", after: first }),
++        task({ key: "b", after: "a" }),
++        task({ after: "b" })
++      ]);
++      expect(status).toBe(201);
++      expect(body.map(({ after }: { after?: string }) => after)).toEqual([first, body[0].id, body[1].id]);
++      expect((await loop.get("/queue")).map(({ id }: { id: string }) => id)).toEqual([first, ...body.map(({ id }: { id: string }) => id)]);
++    });
++
++    it.each([
++      [[task(), task({ policy: "no-such-policy" })], "no-such-policy"],
++      [[task(), task({ after: "no-such-task" })], "no-such-task"],
++      [[task({ key: "a", after: "b" }), task({ key: "b" })], "earlier"],
++      [[task({ key: "a" }), task({ key: "a" })], "twice"],
++      [[task(), task({ acceptance_commands: [] })], "acceptance_commands"],
++      [[], "items"]
++    ])("adds none of %j", async (tasks, reason) => {
++      const { status, body } = await loop.post("/queue/batch", tasks);
++      expect(status).toBe(400);
++      expect(JSON.stringify(body)).toContain(reason);
++      expect(await loop.get("/queue")).toEqual([]);
++    });
++  });
++
+   it("takes commands only from this machine, not from other websites", async () => {
+     const payload = { objective: "x", acceptance_commands: ["node test.js"], owner: "acme", repo: "demo" };
+     for (const headers of [{ host: "evil.example" }, { host: "localhost:3000", origin: "https://evil.example" }]) {
+diff --git a/tests/integration/dev-cli-queue.test.ts b/tests/integration/dev-cli-queue.test.ts
+index 683cbd7..0eb014d 100644
+--- a/tests/integration/dev-cli-queue.test.ts
++++ b/tests/integration/dev-cli-queue.test.ts
+@@ -1,5 +1,8 @@
+ import { spawn } from "node:child_process";
++import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+ import { createServer, type Server } from "node:http";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
+ import type { AddressInfo } from "node:net";
+ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+ 
+@@ -76,6 +79,30 @@ it("does not add a task without a command that decides", async () => {
+   expect(requests).toEqual([]);
+ });
+ 
++it("sends the tasks of a file as one request", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "queue-file-"));
++  try {
++    const tasks = [
++      { key: "a", objective: "One", acceptance_commands: ["npm test"], owner: "a", repo: "b" },
++      { objective: "Two", acceptance_commands: ["npm test"], owner: "a", repo: "b", after: "a" }
++    ];
++    writeFileSync(join(dir, "tasks.json"), JSON.stringify(tasks));
++    const { code } = await cli("queue", "add", "--file", join(dir, "tasks.json"));
++    expect(code).toBe(0);
++    expect(requests).toEqual([{ method: "POST", url: "/queue/batch", body: tasks }]);
++
++    writeFileSync(join(dir, "broken.json"), "[");
++    requests = [];
++    const broken = await cli("queue", "add", "--file", join(dir, "broken.json"));
++    expect(broken.code).toBe(1);
++    expect(broken.err).toContain("broken.json");
++    expect((await cli("queue", "add", "--file", join(dir, "tasks.json"), "--accept", "x")).code).toBe(1);
++    expect(requests).toEqual([]);
++  } finally {
++    rmSync(dir, { recursive: true, force: true });
++  }
++});
++
+ it("lists, removes and delivers again", async () => {
+   await cli("queue", "list");
+   await cli("queue", "remove", "queue-1");

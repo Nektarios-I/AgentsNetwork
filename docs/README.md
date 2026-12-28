@@ -7,6 +7,7 @@ The project is a completed experiment and is not maintained.
 | Document | What it holds |
 |---|---|
 | [Case study](CASE_STUDY.md) | Idea, design, comparison, results and limits |
+| [Evaluation material](../evaluation/README.md) | Tasks, hidden tests, scoring rules and changes |
 | [Stabilisation log](STABILISATION.md) | Every defect with its test, the live runs and known limits |
 | [Claude Code setup](CLAUDE_CODE_SETUP.md) | Running the worker and reviewer on your own plan |
 | [Setup](../SETUP.md) and [development](../DEVELOPMENT.md) | Running the project locally |

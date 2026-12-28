@@ -1,0 +1,91 @@
+diff --git a/.env.example b/.env.example
+index 78c2f31..a1e7eaa 100644
+--- a/.env.example
++++ b/.env.example
+@@ -69,6 +69,9 @@ ACP_REVIEW_CALL_ESTIMATE_USD=0.05
+ ACP_RUN_TIME_LIMIT_MS=3600000
+ # Queued tasks that run at the same time. Tasks that wait for you do not count.
+ ACP_QUEUE_CONCURRENCY=1
++# Stacks that share one Redis database take each other's jobs. Give each stack its own
++# prefix, the same for its control plane and worker. Without it the keys stay "bull:<queue>".
++# ACP_QUEUE_PREFIX=
+ 
+ # A4 stub reviewer testing (optional)
+ # ACP_STUB_REVIEWER_VERDICT=request_changes
+diff --git a/apps/worker/src/worker.ts b/apps/worker/src/worker.ts
+index d635928..2b86120 100644
+--- a/apps/worker/src/worker.ts
++++ b/apps/worker/src/worker.ts
+@@ -3,6 +3,7 @@ import type { ConnectionOptions } from "bullmq";
+ import { createRequire } from "node:module";
+ import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
+ import { createConsoleLogger, getProcessMetrics, startMetricsServer, shutdownOpenTelemetry, withSpan, type StructuredLogger } from "@acp/observability";
++import { queuePrefixOptions } from "@acp/worker-queues";
+ import { sweep_runs } from "./maintenance.ts";
+ import { queueProcessors } from "./processors/index.ts";
+ 
+@@ -65,14 +66,14 @@ export async function startWorker(redisUrl: string): Promise<void> {
+           },
+           () => process(job as Job<never>, runProjectionStore, adapterRunRecordStore, redis, createJobLogger(logger, name, job.id, job.data))
+         ),
+-      { connection: bullMqConnection }
++      { ...queuePrefixOptions(), connection: bullMqConnection }
+     );
+     worker.on("completed", (job) => createJobLogger(logger, name, job.id, job.data).info(`${name} job completed`));
+     return worker;
+   });
+ 
+   const queueEvents = queueProcessors.map(({ name }) => {
+-    const events = new QueueEvents(name, { connection: bullMqConnection });
++    const events = new QueueEvents(name, { ...queuePrefixOptions(), connection: bullMqConnection });
+     events.on("failed", ({ jobId, failedReason }) => {
+       createJobLogger(logger, name, jobId).error("queue job failed", { failedReason });
+     });
+diff --git a/packages/worker-queues/src/index.ts b/packages/worker-queues/src/index.ts
+index 50b3ede..0e44da3 100644
+--- a/packages/worker-queues/src/index.ts
++++ b/packages/worker-queues/src/index.ts
+@@ -55,12 +55,23 @@ function asConnection(connection: RedisClient): ConnectionOptions {
+   return connection as unknown as ConnectionOptions;
+ }
+ 
++/**
++ * ACP_QUEUE_PREFIX keeps the queues of one stack apart from those of another stack in the
++ * same Redis database. Without it BullMQ keeps its own prefix, so waiting jobs stay found.
++ * Queues, workers and queue events must all take these options.
++ */
++export function queuePrefixOptions(env: NodeJS.ProcessEnv = process.env): { prefix?: string } {
++  const prefix = env.ACP_QUEUE_PREFIX?.trim();
++  return prefix ? { prefix } : {};
++}
++
+ /**
+  * Retries are safe, because every processor checks and saves the run's state before it
+  * does something that must not happen twice.
+  */
+ function queueOptions(connection: RedisClient): QueueOptions {
+   return {
++    ...queuePrefixOptions(),
+     connection: asConnection(connection),
+     defaultJobOptions: {
+       attempts: 3,
+diff --git a/tests/integration/queue-prefix.test.ts b/tests/integration/queue-prefix.test.ts
+new file mode 100644
+index 0000000..4d0103f
+--- /dev/null
++++ b/tests/integration/queue-prefix.test.ts
+@@ -0,0 +1,14 @@
++import { describe, expect, it } from "vitest";
++import { queuePrefixOptions } from "../../packages/worker-queues/src/index.ts";
++
++describe("ACP_QUEUE_PREFIX", () => {
++  it("leaves BullMQ's own prefix, and so the existing keys, when it is not set", () => {
++    expect(queuePrefixOptions({})).toEqual({});
++    expect(queuePrefixOptions({ ACP_QUEUE_PREFIX: "   " })).toEqual({});
++  });
++
++  it("separates the queues of a stack when it is set", () => {
++    expect(queuePrefixOptions({ ACP_QUEUE_PREFIX: "stack-a" })).toEqual({ prefix: "stack-a" });
++    expect(queuePrefixOptions({ ACP_QUEUE_PREFIX: " stack-b " })).toEqual({ prefix: "stack-b" });
++  });
++});

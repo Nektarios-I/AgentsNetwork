@@ -23,7 +23,7 @@ ACP did not do better.
 
 Ten tasks, one run each, in ACP's own repository, with one model. This cannot show a small difference, and it does not
 show that review by several agents never helps. The [case study](docs/CASE_STUDY.md) has the method, every task and the
-limits.
+limits; [evaluation/](evaluation/) has the tasks, hidden tests and all 20 changes.
 
 ## Why I built it
 

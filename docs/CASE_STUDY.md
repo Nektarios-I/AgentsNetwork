@@ -135,7 +135,7 @@ means to delete. The same file also appeared in 7 of the 10 results of the agent
 
 **It does not show that review by several agents never helps.**
 
-The session logs, patches and hidden tests are not published.
+The tasks, hidden tests and all 20 changes are in [evaluation/](../evaluation/). The session logs are not published.
 
 ## Costs
 
