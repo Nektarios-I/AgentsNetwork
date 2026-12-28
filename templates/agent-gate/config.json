@@ -1,0 +1,6 @@
+{
+  "protected": ["package.json", "package-lock.json", "pnpm-lock.yaml", "vitest.config.*", "eslint.config.*", "tsconfig*.json", "AGENTS.md", "CLAUDE.md"],
+  "acceptanceDir": "acceptance",
+  "command": ["node", "--test", "--test-reporter=tap", "acceptance/**/*.test.mjs"],
+  "mustPrint": "^# pass [1-9]"
+}

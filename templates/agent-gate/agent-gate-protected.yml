@@ -1,0 +1,31 @@
+# Fails a pull request that alters protected files. It runs from the base branch and only
+# compares commits: it never checks out or runs the pull request's code.
+name: agent-gate-protected
+
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+jobs:
+  agent-gate-protected-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Compare the change with the base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch --no-tags origin "pull/$NUMBER/head"
+          node .agent-gate/gate.mjs --repo . --base "$BASE" --head "$HEAD" --check protected
