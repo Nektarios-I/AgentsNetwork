@@ -1,5 +1,5 @@
 import type { EvidenceBundle, PolicyConfig, ProviderUsageSnippet, ReviewDecision, ReviewRequest } from "@acp/contracts";
-import { PerplexityReviewer, type ReviewOutcome } from "./perplexity-reviewer.ts";
+import { PerplexityReviewer, type ReviewOptions, type ReviewOutcome } from "./perplexity-reviewer.ts";
 import { normalizeDecision } from "./verdict-normalizer.ts";
 
 export type { ReviewOutcome };
@@ -12,7 +12,7 @@ export interface ReviewerFactoryInput {
   timeoutMs?: number;
 }
 
-export interface StubReviewContext {
+export interface StubReviewContext extends ReviewOptions {
   attempt: number;
   taskMetadata?: Record<string, unknown>;
 }
@@ -116,7 +116,8 @@ export function createReviewerFromConfig(config: ReviewerFactoryInput): Reviewer
 
     return {
       mode: "live",
-      review: (request, evidence, policy) => reviewer.review(request, evidence, policy)
+      review: (request, evidence, policy, context) =>
+        reviewer.review(request, evidence, policy, { before_request: context?.before_request })
     };
   }
 

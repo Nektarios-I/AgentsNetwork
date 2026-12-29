@@ -85,6 +85,12 @@ export class UsageStore {
     return { claimed: true };
   }
 
+  /** The new run takes the place of one that ended without a result. */
+  async replaceSubmitFingerprint(fingerprint: string, run_id: string): Promise<void> {
+    await this.redis.set(this.fingerprintKey(fingerprint), run_id);
+    await this.redis.expire?.(this.fingerprintKey(fingerprint), 3600);
+  }
+
   private key(usage_id: string): string {
     return `usage:${usage_id}`;
   }

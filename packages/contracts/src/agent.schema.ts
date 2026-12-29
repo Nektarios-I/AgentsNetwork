@@ -46,6 +46,8 @@ export const ExecutionContextSchema = z.object({
     ref: z.string().min(1).optional()
   }),
   workingDirectory: z.string().min(1),
+  /** The folder on this machine that ACP prepared for this run. The worker must change only this one. */
+  workspace_path: z.string().min(1).optional(),
   environment: z.record(z.string(), z.string()).default({}),
   evidenceRequirements: z.array(z.string().min(1)).default([])
 });

@@ -3,7 +3,10 @@ import type { ConnectionOptions } from "bullmq";
 import { createRequire } from "node:module";
 import { RunProjectionStore, AdapterRunRecordStore } from "@acp/persistence";
 import { createConsoleLogger, getProcessMetrics, startMetricsServer, shutdownOpenTelemetry, withSpan, type StructuredLogger } from "@acp/observability";
+import { sweep_runs } from "./maintenance.ts";
 import { queueProcessors } from "./processors/index.ts";
+
+const SWEEP_INTERVAL_MS = 30_000;
 
 const require = createRequire(import.meta.url);
 const Redis = require("ioredis") as typeof import("ioredis").default;
@@ -78,6 +81,20 @@ export async function startWorker(redisUrl: string): Promise<void> {
 
   logger.info("ready to process queues", { queues: queueProcessors.map(({ name }) => name) });
 
+  // One after the other: a sweep can take longer than the interval.
+  let sweeping: Promise<void> | undefined;
+  const sweep = (): void => {
+    sweeping ??= sweep_runs({ store: runProjectionStore, records: adapterRunRecordStore, redis, logger })
+      .catch((error: unknown) => {
+        logger.warn("sweep failed; trying again", { error: error instanceof Error ? error.message : String(error) });
+      })
+      .finally(() => {
+        sweeping = undefined;
+      });
+  };
+  sweep();
+  const sweep_timer = setInterval(sweep, SWEEP_INTERVAL_MS);
+
   const metricsPort = Number.parseInt(process.env.ACP_METRICS_PORT ?? "0", 10);
   if (metricsPort > 0) {
     const metricsHost = process.env.ACP_METRICS_HOST ?? "127.0.0.1";
@@ -92,6 +109,8 @@ export async function startWorker(redisUrl: string): Promise<void> {
 
   process.on("SIGTERM", async () => {
     logger.info("shutting down");
+    clearInterval(sweep_timer);
+    await sweeping;
     await Promise.all(workers.map((worker) => worker.close()));
     await Promise.all(queueEvents.map((events) => events.close()));
     await redis.quit();

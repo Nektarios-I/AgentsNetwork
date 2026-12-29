@@ -75,7 +75,7 @@ export class CursorAgentAdapter implements AgentAdapter {
     const prompt = buildCursorAgentPrompt(context);
     const repoSlug = `${context.repository.owner}/${context.repository.name}`;
     const runtime = this.options.runtime ?? "local";
-    const workspaceRoot = this.options.workspaceRoot ?? process.cwd();
+    const workspaceRoot = context.workspace_path ?? this.options.workspaceRoot ?? process.cwd();
 
     if (this.options.mode === "live" && this.options.apiKey) {
       const launched = await launchCursorAgentRun({
@@ -169,7 +169,8 @@ export class CursorAgentAdapter implements AgentAdapter {
 
       return {
         state: mapCursorStatusToAdapterState(statusResult.status),
-        summary: `Cursor run ${record.cursorRunId} (${statusResult.status})`
+        summary: `Cursor run ${record.cursorRunId} (${statusResult.status})`,
+        usage: statusResult.usage
       };
     }
 

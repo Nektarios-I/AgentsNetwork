@@ -10,12 +10,14 @@ export interface WorkspaceDiff {
   diff: string;
   changed_files: string[];
   truncated: boolean;
+  /** The Git tree of the folder as the diff shows it. */
+  snapshot: string;
 }
 
 /** The worker can edit repository settings, so nothing configured there may run. */
 const SAFE_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"];
 
-function runGit(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string> {
+export function runGit(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       "git",
@@ -82,6 +84,7 @@ export async function collectWorkspaceDiff(
     diff:
       full.length > max_chars ? `${full.slice(0, max_chars)}\n[truncated: ${max_chars} of ${full.length} characters]` : full,
     changed_files,
-    truncated: full.length > max_chars
+    truncated: full.length > max_chars,
+    snapshot: current
   };
 }

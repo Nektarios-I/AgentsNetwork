@@ -28,6 +28,21 @@ export interface LocalChecksConfig {
   timeoutMs: number;
 }
 
+/** Money and time limits. Estimates count until a provider reports the real cost. */
+export interface LimitsConfig {
+  dailyUsd: number;
+  workerCallUsd: number;
+  reviewCallUsd: number;
+  runTimeMs: number;
+}
+
+export interface WorkspaceConfig {
+  /** Default: `.acp-worktrees` next to the repository. */
+  worktreeRoot?: string;
+  /** Prepares a run's new folder, for example by installing dependencies. */
+  setupCommand?: string;
+}
+
 export interface CursorIntegrationConfig {
   mode: IntegrationMode;
   apiKey?: string;
@@ -46,6 +61,8 @@ export interface ResolvedIntegrationConfiguration {
   perplexity: PerplexityIntegrationConfig;
   cursor: CursorIntegrationConfig;
   checks: LocalChecksConfig;
+  limits: LimitsConfig;
+  workspace: WorkspaceConfig;
   scaffold: ScaffoldAdaptersConfiguration;
 }
 
@@ -56,6 +73,18 @@ function isTruthy(value: string | undefined): value is string {
 function readPositiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
   return parsed > 0 ? parsed : fallback;
+}
+
+/** A limit that cannot be read must not become "no limit". */
+function readAmount(name: string, value: string | undefined, fallback: number): number {
+  if (!isTruthy(value)) {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`${name} must be a number of US dollars, such as 5 or 0.5.`);
+  }
+  return parsed;
 }
 
 function allowsUnsignedWebhooks(env: NodeJS.ProcessEnv): boolean {
@@ -115,6 +144,16 @@ export function resolveIntegrationConfiguration(
     checks: {
       command: env.ACP_TEST_COMMAND?.trim() || undefined,
       timeoutMs: readPositiveInteger(env.ACP_TEST_TIMEOUT_MS, 600_000)
+    },
+    limits: {
+      dailyUsd: readAmount("ACP_DAILY_LIMIT_USD", env.ACP_DAILY_LIMIT_USD, 5),
+      workerCallUsd: readAmount("ACP_WORKER_CALL_ESTIMATE_USD", env.ACP_WORKER_CALL_ESTIMATE_USD, 0.5),
+      reviewCallUsd: readAmount("ACP_REVIEW_CALL_ESTIMATE_USD", env.ACP_REVIEW_CALL_ESTIMATE_USD, 0.05),
+      runTimeMs: readPositiveInteger(env.ACP_RUN_TIME_LIMIT_MS, 3_600_000)
+    },
+    workspace: {
+      worktreeRoot: env.ACP_WORKTREE_ROOT?.trim() || undefined,
+      setupCommand: env.ACP_SETUP_COMMAND?.trim() || undefined
     },
     cursor: {
       mode: isTruthy(cursorApiKey) ? "live" : "stub",

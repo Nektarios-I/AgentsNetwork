@@ -1,3 +1,5 @@
+import type { AdapterUsage } from "@acp/adapter-sdk";
+
 export interface CursorLaunchInput {
   apiKey: string;
   prompt: string;
@@ -26,6 +28,7 @@ export interface CursorRunStatusInput {
 export interface CursorRunStatusResult {
   status: string;
   pullRequestUrl?: string;
+  usage?: AdapterUsage;
 }
 
 export interface CursorFollowupInput {
@@ -107,6 +110,19 @@ function extractPullRequestUrl(value: unknown): string | undefined {
   return candidates.find((candidate) => typeof candidate === "string" && candidate.length > 0) as string | undefined;
 }
 
+/** Cursor reports tokens but no cost. */
+function extractUsage(value: unknown): AdapterUsage | undefined {
+  const usage = (value as { usage?: Record<string, number | undefined> } | undefined)?.usage;
+  return usage
+    ? {
+        input_tokens: usage.inputTokens,
+        output_tokens: usage.outputTokens,
+        cached_tokens: usage.cacheReadTokens,
+        total_tokens: usage.totalTokens
+      }
+    : undefined;
+}
+
 function resolveRuntimeOptions(input: {
   runtime: "local" | "cloud";
   cwd?: string;
@@ -177,7 +193,8 @@ export async function getCursorRunStatus(input: CursorRunStatusInput): Promise<C
     if (directStatus && directStatus !== "running") {
       return {
         status: directStatus,
-        pullRequestUrl: extractPullRequestUrl(run)
+        pullRequestUrl: extractPullRequestUrl(run),
+        usage: extractUsage(run)
       };
     }
 
@@ -190,7 +207,8 @@ export async function getCursorRunStatus(input: CursorRunStatusInput): Promise<C
       const status = (result as { status?: string }).status ?? "running";
       return {
         status,
-        pullRequestUrl: extractPullRequestUrl(result)
+        pullRequestUrl: extractPullRequestUrl(result),
+        usage: extractUsage(result)
       };
     }
   } catch {

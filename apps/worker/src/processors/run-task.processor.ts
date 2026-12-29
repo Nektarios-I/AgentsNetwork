@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { Job } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
@@ -7,6 +8,7 @@ import type {
   Event,
   ExecutionContext,
   HumanAnswer,
+  HumanRequestTopic,
   ReviewDecision,
   ReviewRequest,
   Run,
@@ -45,21 +47,35 @@ import {
   UsageStore,
   type RunProjection,
   type RunProjectionStore,
+  type SpendReservation,
   type AdapterRunRecordStore
 } from "@acp/persistence";
-import { createRemediationQueue, createAdapterPollQueue, type RunTaskJobData } from "@acp/worker-queues";
+import { createRemediationQueue, createAdapterPollQueue, createRunTaskQueue, type RunTaskJobData } from "@acp/worker-queues";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observability";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { createReviewerFromIntegration, runReview } from "../integration/reviewer.ts";
-import { shouldDeferForAsyncAdapterCompletion } from "../integration/async-adapter.ts";
+import type { ReviewOutcome } from "@acp/reviewer-perplexity";
+import { isTerminalAdapterStatus, shouldDeferForAsyncAdapterCompletion } from "../integration/async-adapter.ts";
 import {
   captureRunBaseline,
   collectRunEvidence,
+  is_paid_worker,
   resolveRunWorkspace,
   type WorkspaceBaseline
 } from "../integration/run-evidence.ts";
-import { RunEndedError, advance_run, stop_cancelled_worker, watch_run_end } from "../integration/run-control.ts";
+import type { RunWorktree } from "@acp/evidence";
+import { RunEndedError, advance_run, stop_worker, watch_run_end } from "../integration/run-control.ts";
+import { prepare_run_workspace } from "../integration/run-workspace.ts";
+import {
+  DailyLimitError,
+  note_daily_limit,
+  pay_for_worker_call,
+  reserve_spend,
+  settle_review,
+  settle_worker_call,
+  type WorkerCall
+} from "../integration/spend-guard.ts";
 
 function projectRunState(nextAction: NextAction): Run["state"] {
   switch (nextAction) {
@@ -109,7 +125,8 @@ function buildExecutionContext(
   task: Task,
   runId: string,
   adapterId: string,
-  human_answers?: HumanAnswer[]
+  human_answers?: HumanAnswer[],
+  workspace_path?: string
 ): ExecutionContext {
   const answers = format_human_answers(human_answers);
   const instructions = [task.instructions, answers && `Answers from the user:\n${answers}`].filter(Boolean).join("\n\n");
@@ -120,6 +137,7 @@ function buildExecutionContext(
     adapterId,
     repository: task.targetRepository,
     workingDirectory: "/workspace",
+    workspace_path,
     environment: {
       objective: task.objective,
       policyProfile: task.policyProfile,
@@ -181,6 +199,11 @@ function reason_to_skip(projection: RunProjection): string | undefined {
     return "waiting_for_worker";
   }
   return undefined;
+}
+
+/** BullMQ delivers a failed job again until its attempts are used up. */
+function will_be_retried({ attemptsMade, opts }: Job<RunTaskJobData>): boolean {
+  return (attemptsMade ?? 0) + 1 < (opts?.attempts ?? 1);
 }
 
 export async function processRunTask(
@@ -317,15 +340,80 @@ export async function processRunTask(
     return { runId, status: "submission_unknown" };
   }
 
+  // The limit does not run while the run waits for someone, so each step sets it if it is missing.
+  if (!run.metadata.deadline_at) {
+    note({ deadline_at: new Date(Date.now() + integration.limits.runTimeMs).toISOString() });
+  }
+
   const workspace = resolveRunWorkspace(adapterManifest.id, integration);
-  const workspace_baseline =
-    (run.metadata.workspace_baseline as WorkspaceBaseline | undefined) ??
-    (existing?.adapterRunId ? undefined : await captureRunBaseline(workspace));
+  const paid_worker = is_paid_worker(workspace);
+  let worktree = run.metadata.workspace as RunWorktree | undefined;
+  let workspace_baseline = run.metadata.workspace_baseline as WorkspaceBaseline | undefined;
+  if (workspace.root && !existing?.adapterRunId && !(worktree && existsSync(worktree.path))) {
+    worktree = await prepare_run_workspace(workspace.root, runId, task, integration);
+    workspace_baseline = await captureRunBaseline({ ...workspace, root: worktree.path });
+    // Saved before the work is submitted: without the baseline the change could not be told apart later.
+    note({ workspace: worktree, workspace_baseline });
+  }
+  await save({});
   const budget_policy = resolve_effective_budget_policy(
     policy,
     task,
     (run.metadata.budget_grants as number | undefined) ?? 0
   );
+  const { workerCallUsd, reviewCallUsd, dailyUsd } = integration.limits;
+  const paid_review = integration.perplexity.mode === "live";
+  const worker_step = { requests: paid_worker ? 1 : 0, reviewer_calls: 0, cost_usd: paid_worker ? workerCallUsd : 0 };
+  const review_step = { requests: 1, reviewer_calls: 1, cost_usd: paid_review ? reviewCallUsd : 0 };
+  const measure_budget = async (
+    pending?: typeof worker_step,
+    context_chars?: number
+  ): Promise<{ usage: UsageAggregate; status: BudgetStatus }> => {
+    const usage = await usageStore.aggregateByRunId(runId, taskId);
+    const reviewer_call_count = count_reviewer_calls(await usageStore.listByRunId(runId));
+    return {
+      usage,
+      status: evaluate_budget({ policy: budget_policy, aggregate: usage, reviewer_call_count, context_chars, pending })
+    };
+  };
+  /** Before any work was submitted. */
+  const ask_first = async (topic: HumanRequestTopic, summary: string, reason: string, event: Event): Promise<void> => {
+    const human_request = build_human_request({
+      task,
+      run_id: runId,
+      risk_tier: task.risk_tier ?? "medium",
+      topic,
+      review_decision: {
+        verdict: "escalate",
+        severity: "medium",
+        confidence: "high",
+        summary,
+        reasons: [reason],
+        blockingIssues: [],
+        nonBlockingIssues: [],
+        recommendedActions: [],
+        findings: [],
+        needsRemediation: false,
+        shouldEscalate: true,
+        evidenceReferences: []
+      },
+      reason,
+      correlation_id: runId
+    });
+    await humanRequestStore.save(human_request);
+    note({ deadline_at: undefined });
+    await save({
+      run: {
+        state: "awaiting_human",
+        phase: "awaiting_human",
+        actor: "human",
+        waiting: { kind: "human", ref_id: human_request.id, reason: human_request.context_summary }
+      },
+      nextAction: "await_human",
+      workerSummary: summary,
+      events: [event]
+    });
+  };
 
   let adapterSubmissionResult: AdapterSubmissionResult;
 
@@ -351,44 +439,15 @@ export async function processRunTask(
       const fingerprint = compute_task_submit_fingerprint(task);
       const claim = await usageStore.claimSubmitFingerprint(fingerprint, runId);
       if (!claim.claimed && claim.existing_run_id && claim.existing_run_id !== runId) {
-        log.info("duplicate task submit fingerprint detected", {
-          fingerprint,
-          existing_run_id: claim.existing_run_id
-        });
-        const human_request = build_human_request({
-          task,
-          run_id: runId,
-          risk_tier: task.risk_tier ?? "medium",
-          topic: "duplicate",
-          review_decision: {
-            verdict: "escalate",
-            severity: "medium",
-            confidence: "high",
-            summary: `Duplicate task submit detected (matches run ${claim.existing_run_id}).`,
-            reasons: ["Identical objective/repository/adapter/policy fingerprint recently submitted."],
-            blockingIssues: ["Confirm whether to continue this duplicate run."],
-            nonBlockingIssues: [],
-            recommendedActions: [],
-            findings: [],
-            needsRemediation: false,
-            shouldEscalate: true,
-            evidenceReferences: []
-          },
-          reason: `Duplicate submit of run ${claim.existing_run_id}`,
-          correlation_id: runId
-        });
-        await humanRequestStore.save(human_request);
-        note({ duplicate_of_run_id: claim.existing_run_id, submit_fingerprint: fingerprint });
-        await save({
-          run: {
-            state: "awaiting_human",
-            phase: "awaiting_human",
-            actor: "human",
-            waiting: { kind: "human", ref_id: human_request.id, reason: human_request.context_summary }
-          },
-          nextAction: "await_human",
-          workerSummary: `Duplicate submit of ${claim.existing_run_id}; waiting for human.`,
-          events: [
+        const { existing_run_id } = claim;
+        const other = (await runProjectionStore.findByRunId(existing_run_id))?.run.state;
+        if (other && (other === "completed" || !is_run_ended(other))) {
+          log.info("duplicate task submit fingerprint detected", { fingerprint, existing_run_id });
+          note({ duplicate_of_run_id: existing_run_id, submit_fingerprint: fingerprint });
+          await ask_first(
+            "duplicate",
+            `The same task was already submitted as run ${existing_run_id} (${other}). Run it again?`,
+            `Duplicate submit of run ${existing_run_id}`,
             {
               id: `event-${runId}-duplicate-submit`,
               runId,
@@ -396,20 +455,51 @@ export async function processRunTask(
               type: "duplicate_submit_detected",
               occurredAt: new Date().toISOString(),
               source: "worker",
-              payload: { fingerprint, existing_run_id: claim.existing_run_id }
+              payload: { fingerprint, existing_run_id }
             }
-          ]
-        });
-        return { runId, status: "waiting_for_human", decision: "await_human" };
+          );
+          return { runId, status: "waiting_for_human", decision: "await_human" };
+        }
+        // The earlier run ended without a result, so trying again is not a duplicate.
+        await usageStore.replaceSubmitFingerprint(fingerprint, runId);
       }
     }
 
-    // Saved before the work is submitted. Without the baseline the change could not be told
-    // apart later; without the time a repeated job could submit the same work again.
-    note({ workspace_baseline, submission_started_at: now });
+    if (paid_worker) {
+      const { status: budget_status } = await measure_budget(worker_step);
+      if (budget_status.state === "exhausted") {
+        const reason = budget_status.pause_reason ?? "The budget does not allow this task to start.";
+        const next = apply_budget_action("retry", budget_status, budget_policy);
+        const event: Event = {
+          id: `event-${runId}-budget-exhausted-start-${Date.now()}`,
+          runId,
+          taskId,
+          type: "budget_exhausted",
+          occurredAt: new Date().toISOString(),
+          source: "worker",
+          payload: { ...budget_status }
+        };
+        if (next === "await_human") {
+          await ask_first("budget", reason, "The run's budget does not allow the worker to start.", event);
+          return { runId, status: "waiting_for_human", decision: next };
+        }
+        await save({
+          run: { state: projectRunState(next), phase: "orchestration", actor: "budget-gate" },
+          nextAction: next,
+          budget_status,
+          workerSummary: reason,
+          events: [event]
+        });
+        return { runId, status: "budget_exhausted", decision: next };
+      }
+      note({ worker_call: await pay_for_worker_call(redis, integration, run, run.currentAttempt) });
+    }
+
+    // Saved before the work is submitted: without the time a repeated job could submit it again.
+    note({ submission_started_at: now });
     await save({ run: { state: "submitted" }, nextAction: "retry", workerSummary: "Submitting the task to the worker." });
     const submission = await adapter.submitTask(
-      buildExecutionContext(task, runId, adapterManifest.id, existing?.human_answers)
+      buildExecutionContext(task, runId, adapterManifest.id, existing?.human_answers, worktree?.path)
     );
     adapterSubmissionResult = submission;
     note({
@@ -433,7 +523,7 @@ export async function processRunTask(
       }
     }));
     if (recorded && is_run_ended(recorded.run.state)) {
-      await stop_cancelled_worker(runProjectionStore, adapter, runId);
+      await stop_worker(runProjectionStore, adapter, runId);
       throw new RunEndedError(runId);
     }
   }
@@ -443,6 +533,16 @@ export async function processRunTask(
     ? (existing?.run.metadata.adapterStatusResult as AdapterStatusResult | undefined)
     : undefined;
   const adapterStatusResult = reported ?? (await adapter.getStatus(adapterSubmissionResult.adapterRunId));
+  const worker_call = run.metadata.worker_call as WorkerCall | undefined;
+  if (worker_call && !worker_call.settled && isTerminalAdapterStatus(adapterStatusResult.state)) {
+    const submitted_usage = adapterSubmissionResult.usage;
+    await settle_worker_call(
+      redis,
+      worker_call,
+      adapterStatusResult.usage ?? (submitted_usage?.source === "provider_reported" ? submitted_usage : undefined)
+    );
+    note({ worker_call: { ...worker_call, settled: true } });
+  }
   note({ adapterStatusResult });
   await save({});
   const adapterReferences = await adapter.collectReferences(adapterSubmissionResult.adapterRunId);
@@ -546,9 +646,9 @@ export async function processRunTask(
   const reviewed_evidence =
     is_check_reevaluation && existing ? await evidenceStore.findById(existing.evidenceBundleId) : undefined;
   const run_end = watch_run_end(runProjectionStore, runId);
-  const evidenceBundle =
-    reviewed_evidence ??
-    (await collectRunEvidence({
+  const { evidence: evidenceBundle, reviewed_snapshot } = reviewed_evidence
+    ? { evidence: reviewed_evidence, reviewed_snapshot: undefined }
+    : await collectRunEvidence({
       run,
       task,
       adapter_id: adapterManifest.id,
@@ -559,9 +659,12 @@ export async function processRunTask(
       status: adapterStatusResult,
       references: adapterReferences,
       signal: run_end.signal
-    }).finally(run_end.stop));
+    }).finally(run_end.stop);
   run_end.stop();
 
+  if (reviewed_snapshot) {
+    note({ reviewed_snapshot });
+  }
   note({
     evidenceBundle: {
       id: evidenceBundle.id,
@@ -585,65 +688,20 @@ export async function processRunTask(
         ? ("human_resume" as const)
         : ("initial" as const);
 
-  const prior_usage_records = await usageStore.listByRunId(runId);
-  let usage_summary: UsageAggregate = await usageStore.aggregateByRunId(runId, taskId);
-  let budget_status: BudgetStatus = evaluate_budget({
-    policy: budget_policy,
-    aggregate: usage_summary,
-    reviewer_call_count: count_reviewer_calls(prior_usage_records),
-    context_chars: measure_context_chars([
-      ...evidenceBundle.logs,
-      ...evidenceBundle.diffs,
-      ...evidenceBundle.testResults
-    ])
-  });
-
   const local_check = evaluate_local_checks(evidenceBundle);
   let reviewDecision: ReviewDecision;
   let skipped_reviewer = false;
   let budget_blocked_reviewer = false;
+  let budget_blocked_fix = false;
 
-  const pre_review_budget = evaluate_budget({
-    policy: budget_policy,
-    aggregate: usage_summary,
-    reviewer_call_count: count_reviewer_calls(prior_usage_records),
-    context_chars: measure_context_chars([
-      ...evidenceBundle.logs,
-      ...evidenceBundle.diffs,
-      ...evidenceBundle.testResults
-    ]),
-    pending_reviewer_call: true
-  });
+  const pre_review_budget = (
+    await measure_budget(
+      review_step,
+      measure_context_chars([...evidenceBundle.logs, ...evidenceBundle.diffs, ...evidenceBundle.testResults])
+    )
+  ).status;
 
-  if (budget_policy.enabled && pre_review_budget.state === "exhausted") {
-    budget_blocked_reviewer = true;
-    skipped_reviewer = true;
-    budget_status = pre_review_budget;
-    reviewDecision = {
-      verdict: "escalate",
-      severity: "high",
-      confidence: "high",
-      summary: pre_review_budget.pause_reason ?? "Budget exhausted before reviewer call.",
-      reasons: pre_review_budget.reasons,
-      blockingIssues: pre_review_budget.reasons,
-      nonBlockingIssues: [],
-      recommendedActions: ["Raise budget", "Cancel run", "Continue with reduced scope"],
-      findings: pre_review_budget.reasons.map((reason, index) => ({
-        id: `budget-${index + 1}`,
-        classification: "question_for_human" as const,
-        summary: reason,
-        evidence_refs: [],
-        resolved: false
-      })),
-      needsRemediation: false,
-      shouldEscalate: true,
-      evidenceReferences: evidenceBundle.references,
-      createdAt: new Date().toISOString()
-    };
-    log.info("skipping reviewer due to budget exhaustion", {
-      active_limit: pre_review_budget.active_limit
-    });
-  } else if (is_check_reevaluation && existing?.last_review?.evidence_hash === evidence_hash) {
+  if (is_check_reevaluation && existing?.last_review?.evidence_hash === evidence_hash) {
     reviewDecision = existing.last_review.decision;
     log.info("reusing the stored review; only the GitHub checks changed");
   } else if (collaboration_policy.skip_reviewer_on_local_failures && !local_check.passed) {
@@ -672,6 +730,33 @@ export async function processRunTask(
     log.info("skipping reviewer due to local check failures", {
       failureCount: local_check.failures.length
     });
+  } else if (pre_review_budget.state === "exhausted") {
+    budget_blocked_reviewer = true;
+    skipped_reviewer = true;
+    reviewDecision = {
+      verdict: "escalate",
+      severity: "high",
+      confidence: "high",
+      summary: pre_review_budget.pause_reason ?? "Budget exhausted before reviewer call.",
+      reasons: pre_review_budget.reasons,
+      blockingIssues: pre_review_budget.reasons,
+      nonBlockingIssues: [],
+      recommendedActions: ["Raise budget", "Cancel run", "Continue with reduced scope"],
+      findings: pre_review_budget.reasons.map((reason, index) => ({
+        id: `budget-${index + 1}`,
+        classification: "question_for_human" as const,
+        summary: reason,
+        evidence_refs: [],
+        resolved: false
+      })),
+      needsRemediation: false,
+      shouldEscalate: true,
+      evidenceReferences: evidenceBundle.references,
+      createdAt: new Date().toISOString()
+    };
+    log.info("skipping reviewer due to budget exhaustion", {
+      active_limit: pre_review_budget.active_limit
+    });
   } else {
     const reviewer = createReviewerFromIntegration(integration.perplexity);
     const { text: compact_context, diff_truncated } = build_review_context({
@@ -699,76 +784,86 @@ export async function processRunTask(
     };
 
     const review_started = Date.now();
-    const review_outcome = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
-      attempt: run.currentAttempt,
-      task
-    });
-    reviewDecision = review_outcome.decision;
-
-    const usage_record = build_usage_record({
-      provider: "perplexity",
-      tool: "reviewer",
-      task_id: taskId,
-      run_id: runId,
-      attempt: run.currentAttempt,
-      cycle,
-      duration_ms: Date.now() - review_started,
-      request_count: review_outcome.request_count,
-      snippet: review_outcome.usage
-        ? { ...review_outcome.usage, model: review_outcome.usage.model ?? integration.perplexity.model }
-        : {
+    const reservations: SpendReservation[] = [];
+    const record_review = async (outcome?: ReviewOutcome): Promise<void> => {
+      const request_count = outcome?.request_count ?? (reservations.length || (outcome ? 1 : 0));
+      const reported = outcome?.usage;
+      const estimate = paid_review ? reviewCallUsd * request_count : undefined;
+      // After a timeout the reported cost does not cover every request.
+      const cost_known = reported?.cost_usd !== undefined && !outcome?.temporary;
+      const cost_usd = cost_known ? reported.cost_usd : estimate && Math.max(estimate, reported?.cost_usd ?? 0);
+      await settle_review(redis, reservations, cost_usd ?? 0);
+      if (request_count === 0) {
+        return;
+      }
+      await usageStore.save(
+        build_usage_record({
+          provider: "perplexity",
+          tool: "reviewer",
+          task_id: taskId,
+          run_id: runId,
+          attempt: run.currentAttempt,
+          cycle,
+          duration_ms: Date.now() - review_started,
+          request_count,
+          snippet: {
             source: "unavailable",
             estimation_confidence: "none",
-            notes: "Reviewer did not return usage."
+            notes: "Reviewer did not return usage.",
+            ...reported,
+            model: reported?.model ?? integration.perplexity.model,
+            ...(paid_review && !cost_known
+              ? {
+                  source: "locally_estimated" as const,
+                  estimation_confidence: "low" as const,
+                  cost_usd,
+                  notes: "Estimate set by ACP_REVIEW_CALL_ESTIMATE_USD."
+                }
+              : {})
           }
-    });
-    await usageStore.save(usage_record);
-    prior_usage_records.push(usage_record);
-    usage_summary = await usageStore.aggregateByRunId(runId, taskId);
-    budget_status = evaluate_budget({
-      policy: budget_policy,
-      aggregate: usage_summary,
-      reviewer_call_count: count_reviewer_calls(prior_usage_records),
-      context_chars: measure_context_chars([compact_context, ...evidenceBundle.logs])
-    });
+        })
+      );
+    };
+    let review_outcome: ReviewOutcome;
+    try {
+      review_outcome = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
+        attempt: run.currentAttempt,
+        task,
+        before_request: async () => {
+          reservations.push(await reserve_spend(redis, reviewCallUsd, dailyUsd));
+        }
+      });
+    } catch (error) {
+      await record_review();
+      throw error;
+    }
+    await record_review(review_outcome);
+    if (review_outcome.temporary && will_be_retried(job)) {
+      throw new Error(review_outcome.decision.summary);
+    }
+    reviewDecision = review_outcome.decision;
   }
 
-  if (
-    adapterSubmissionResult.usage &&
-    typeof adapterSubmissionResult.usage === "object"
-  ) {
-    const adapter_usage = build_usage_record({
-      provider: adapterManifest.id,
-      tool: "adapter",
-      task_id: taskId,
-      run_id: runId,
-      attempt: run.currentAttempt,
-      cycle,
-      snippet: {
-        source: adapterSubmissionResult.usage.source,
-        input_tokens: adapterSubmissionResult.usage.input_tokens,
-        output_tokens: adapterSubmissionResult.usage.output_tokens,
-        total_tokens: adapterSubmissionResult.usage.total_tokens,
-        cost_usd: adapterSubmissionResult.usage.cost_usd,
-        model: adapterSubmissionResult.usage.model,
-        notes: adapterSubmissionResult.usage.notes,
-        estimation_confidence:
-          adapterSubmissionResult.usage.source === "provider_reported"
-            ? "high"
-            : adapterSubmissionResult.usage.source === "locally_estimated"
-              ? "low"
-              : "none"
-      }
-    });
-    await usageStore.save(adapter_usage);
-    prior_usage_records.push(adapter_usage);
-    usage_summary = await usageStore.aggregateByRunId(runId, taskId);
-    budget_status = evaluate_budget({
-      policy: budget_policy,
-      aggregate: usage_summary,
-      reviewer_call_count: count_reviewer_calls(prior_usage_records)
-    });
+  if (adapterSubmissionResult.usage && !run.metadata.worker_call) {
+    const { source } = adapterSubmissionResult.usage;
+    await usageStore.save(
+      build_usage_record({
+        provider: adapterManifest.id,
+        tool: "adapter",
+        task_id: taskId,
+        run_id: runId,
+        attempt: run.currentAttempt,
+        cycle,
+        snippet: {
+          ...adapterSubmissionResult.usage,
+          estimation_confidence: source === "provider_reported" ? "high" : source === "locally_estimated" ? "low" : "none"
+        }
+      })
+    );
   }
+  const measured = await measure_budget();
+  const usage_summary = measured.usage;
+  let budget_status = budget_blocked_reviewer ? pre_review_budget : measured.status;
 
   await evidenceStore.save(evidenceBundle);
 
@@ -781,18 +876,26 @@ export async function processRunTask(
     evidenceBundle,
     reviewDecision,
     policy,
-    prior_collaboration
+    prior_collaboration,
+    evidence_hash
   );
 
-  if (budget_blocked_reviewer || budget_status.state === "exhausted") {
-    const gated = apply_budget_action(decision.nextAction, budget_status, budget_policy);
+  // A fix is only requested when the budget also covers its review.
+  if (!budget_blocked_reviewer && (decision.nextAction === "remediate" || decision.nextAction === "retry")) {
+    const { status } = await measure_budget({
+      requests: worker_step.requests + review_step.requests,
+      reviewer_calls: 1,
+      cost_usd: worker_step.cost_usd + review_step.cost_usd
+    });
+    budget_status = status.state === "exhausted" ? status : budget_status;
+    budget_blocked_fix = status.state === "exhausted";
+  }
+  const budget_gated = budget_blocked_reviewer || budget_blocked_fix;
+  if (budget_gated) {
     decision = {
       ...decision,
-      nextAction: gated,
-      autonomy_reason:
-        budget_status.pause_reason ??
-        decision.autonomy_reason ??
-        "Budget gate paused the run for human attention."
+      nextAction: apply_budget_action("retry", budget_status, budget_policy),
+      autonomy_reason: budget_status.pause_reason ?? "Budget gate paused the run for human attention."
     };
   }
 
@@ -875,7 +978,8 @@ export async function processRunTask(
       reason: decision.autonomy_reason,
       correlation_id: runId,
       deadline,
-      topic: budget_blocked_reviewer || budget_status.state === "exhausted" ? "budget" : "review"
+      topic: budget_gated ? "budget" : "review",
+      continue_effect: budget_blocked_fix ? "revise" : "continue"
     });
     // Continuing past a budget is asked each time; any other question only once.
     if (
@@ -918,7 +1022,7 @@ export async function processRunTask(
     actor:
       decision.nextAction === "await_approval" || decision.nextAction === "await_human"
         ? "human"
-        : budget_blocked_reviewer
+        : budget_gated
           ? "budget-gate"
           : skipped_reviewer
             ? "local_checks"
@@ -959,6 +1063,10 @@ export async function processRunTask(
       budget_state: budget_status.state
     }
   });
+
+  if (decision.nextAction !== "remediate") {
+    note({ deadline_at: undefined });
+  }
 
   const event_time = new Date().toISOString();
   const extra_events: Event[] = [
@@ -1137,7 +1245,20 @@ export async function processRunTask(
       return { runId, status: "run_ended" };
     }
 
+    if (error instanceof DailyLimitError) {
+      await note_daily_limit(runProjectionStore, runId, error);
+      await createRunTaskQueue(redis).add("run-task", job.data, { delay: error.delay_ms });
+      log.warn("run postponed", { reason: error.message });
+      return { runId, status: "daily_limit" };
+    }
+
     const message = error instanceof Error ? error.message : String(error);
+    if (will_be_retried(job) && (await runProjectionStore.findByRunId(runId))?.adapterRunId) {
+      // The work exists, so only the steps after it are repeated.
+      log.warn("run-task failed; it will be tried again", { error: message });
+      throw error;
+    }
+
     const failedAt = new Date().toISOString();
     log.error("run-task processing failed", { error: message });
 

@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "../../packages/contracts/src/index.ts";
 import { AdapterRunRecordStore, EvidenceStore, RunProjectionStore } from "../../packages/persistence/src/index.ts";
@@ -20,22 +20,24 @@ import { resolveE2eRedisUrl } from "../../scripts/e2e-stack.mjs";
  * that edits files, Perplexity by a local server.
  */
 const worker = vi.hoisted(() => ({
-  edits: [] as Array<() => void>,
+  edits: [] as Array<(cwd: string) => void>,
+  folder: "",
   followups: [] as string[],
   state: "completed" as "completed" | "failed"
 }));
 
 vi.mock("../../apps/worker/src/adapters/resolve-adapter.ts", () => {
   const adapter = {
-    submitTask: async () => {
-      worker.edits.shift()?.();
+    submitTask: async (context: { workspace_path: string }) => {
+      worker.folder = context.workspace_path;
+      worker.edits.shift()?.(worker.folder);
       return { adapterRunId: `fake-${Date.now()}`, state: "submitted", isSynchronous: true };
     },
     getStatus: async () => ({ state: worker.state, summary: `Fake worker ${worker.state}` }),
     collectReferences: async () => ["fake:worker"],
     sendFollowup: async (_id: string, instructions: string) => {
       worker.followups.push(instructions);
-      worker.edits.shift()?.();
+      worker.edits.shift()?.(worker.folder);
     },
     cancel: async () => undefined
   };
@@ -54,7 +56,7 @@ let server: Server;
 let verdicts: unknown[];
 let prompts: string[];
 
-const write = (text: string) => () => writeFileSync(join(root, "add.js"), text);
+const write = (text: string) => (cwd: string) => writeFileSync(join(cwd, "add.js"), text);
 const approve = { verdict: "approve", severity: "none", confidence: "high", summary: "Correct", findings: [] };
 const requestChanges = {
   verdict: "request_changes",
@@ -107,7 +109,9 @@ afterEach(async () => {
   redis.disconnect();
   server.closeAllConnections();
   server.close();
-  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  for (const folder of [root, join(tmpdir(), ".acp-worktrees", basename(root))]) {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 });
 
 /** Runs jobs in the order the queues would, without a second worker process. */

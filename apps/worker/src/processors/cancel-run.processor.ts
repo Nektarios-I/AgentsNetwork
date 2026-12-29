@@ -4,7 +4,7 @@ import { resolveIntegrationConfiguration } from "@acp/config-loader";
 import type { AdapterRunRecordStore, RunProjectionStore } from "@acp/persistence";
 import type { CancelRunJobData } from "@acp/worker-queues";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
-import { stop_cancelled_worker } from "../integration/run-control.ts";
+import { stop_worker } from "../integration/run-control.ts";
 
 /** The run is already cancelled; this stops the provider's work. */
 export async function processCancelRun(
@@ -23,6 +23,6 @@ export async function processCancelRun(
   const { adapter } = await resolveWorkerAdapter(projection.run.adapterId, resolveIntegrationConfiguration(), {
     adapterRunRecordStore
   });
-  await stop_cancelled_worker(runProjectionStore, adapter, runId);
+  await stop_worker(runProjectionStore, adapter, runId);
   return { runId, status: "stop_requested" };
 }

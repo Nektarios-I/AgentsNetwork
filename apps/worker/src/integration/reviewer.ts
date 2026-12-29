@@ -21,10 +21,11 @@ export async function runReview(
   request: ReviewRequest,
   evidence: EvidenceBundle,
   policy: PolicyConfig,
-  context?: { attempt: number; task: Task }
+  context?: { attempt: number; task: Task; before_request?: () => Promise<void> }
 ): Promise<ReviewOutcome> {
   return reviewer.review(request, evidence, policy, {
     attempt: context?.attempt ?? 0,
-    taskMetadata: context?.task.metadata
+    taskMetadata: context?.task.metadata,
+    before_request: context?.before_request
   });
 }

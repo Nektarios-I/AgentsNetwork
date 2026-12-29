@@ -165,6 +165,11 @@ export class RunProjectionStore {
     return summaries;
   }
 
+  /** Most recently changed first. */
+  async listRecentIds(limit: number): Promise<string[]> {
+    return this.redis.zrevrange(this.indexKey, 0, limit - 1);
+  }
+
   async appendEvents(
     runId: string,
     events: Event[],

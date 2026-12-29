@@ -86,7 +86,8 @@ export function orchestrateRun(
   evidenceBundle: EvidenceBundle,
   reviewDecision: ReviewDecision,
   policy: PolicyConfig,
-  collaboration?: CollaborationSummary
+  collaboration?: CollaborationSummary,
+  evidence_hash?: string
 ): OrchestratorDecision {
   const taskPlan = createTaskPlan(task);
   const reviewGate = evaluateReviewGate(evidenceBundle, reviewDecision, policy);
@@ -123,7 +124,8 @@ export function orchestrateRun(
   const progress = detect_non_progress(
     collaboration ?? empty_collaboration_summary(),
     reviewDecision,
-    policy
+    policy,
+    evidence_hash
   );
   const nextAction = apply_non_progress_action(autonomy.next_action, progress.non_progress);
   const findings = normalize_findings(reviewDecision);
@@ -136,7 +138,9 @@ export function orchestrateRun(
     rawNextAction,
     risk_tier: autonomy.risk_tier,
     autonomy_reason: progress.non_progress
-      ? `Non-progress detected: identical blocking fingerprint repeated ${progress.identical_blocking_streak} times.`
+      ? progress.unchanged_cycles > 0 && progress.identical_blocking_streak <= progress.unchanged_cycles
+        ? `No progress: the last ${progress.unchanged_cycles} fix requests changed nothing.`
+        : `Non-progress detected: identical blocking fingerprint repeated ${progress.identical_blocking_streak} times.`
       : (gate_reason ??
         (rawNextAction === "remediate" && remediated_action === "escalate"
           ? `The policy's limit of ${policy_for_remediation.remediation?.maxCycles ?? 3} fix cycles is reached.`

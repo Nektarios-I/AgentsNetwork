@@ -25,27 +25,35 @@ export function resetWorker(): void {
   });
 }
 
+/** The folder each run works in, as ACP gave it to the worker. */
+export const folders = new Map<string, string>();
+
 /** Stands in for apps/worker/src/adapters/resolve-adapter.ts. */
 export const fakeAdapterModule = {
   resolveWorkerAdapter: async (_id: string, integration: { cursor: { workspaceRoot?: string } }) => {
-    const edit = () => worker.edits.shift()?.(integration.cursor.workspaceRoot ?? "");
+    const edit = (run_id: string) =>
+      worker.edits.shift()?.(folders.get(run_id) ?? integration.cursor.workspaceRoot ?? "");
     return {
       manifest: { id: "cursor-agent" },
       adapter: {
-        submitTask: async (context: { environment: Record<string, string> }) => {
+        submitTask: async (context: { environment: Record<string, string>; workspace_path?: string }) => {
+          const adapterRunId = `fake-${randomUUID()}`;
           worker.submissions.push(context.environment);
-          edit();
+          if (context.workspace_path) {
+            folders.set(adapterRunId, context.workspace_path);
+          }
+          edit(adapterRunId);
           await worker.before_return?.("submit");
-          return { adapterRunId: `fake-${randomUUID()}`, state: "submitted", isSynchronous: false };
+          return { adapterRunId, state: "submitted", isSynchronous: false };
         },
         getStatus: async () => ({ state: worker.state, summary: `Fake worker ${worker.state}` }),
         collectReferences: async () => {
           await worker.before_return?.("references");
           return ["fake:worker"];
         },
-        sendFollowup: async (_run: string, instructions: string) => {
+        sendFollowup: async (run_id: string, instructions: string) => {
           worker.followups.push(instructions);
-          edit();
+          edit(run_id);
           await worker.before_return?.("followup");
         },
         cancel: async (id: string) => {

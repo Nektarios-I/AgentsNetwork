@@ -138,7 +138,14 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
 
       const next: RunProjection = {
         ...current,
-        run: { ...current.run, state: "queued", phase: "resumed", actor: "control-plane", updatedAt: now },
+        run: {
+          ...current.run,
+          state: "queued",
+          phase: "resumed",
+          actor: "control-plane",
+          updatedAt: now,
+          metadata: { ...current.run.metadata, deadline_at: undefined }
+        },
         nextAction: "retry",
         workerSummary: "Manually resumed by operator.",
         events: [

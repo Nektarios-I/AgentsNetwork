@@ -2,45 +2,20 @@ import type { Job } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import { is_run_ended, type Event } from "@acp/contracts";
 import type { RemediationJobData, RunTaskJobData } from "@acp/worker-queues";
-import { createRunTaskQueue } from "@acp/worker-queues";
+import { createRemediationQueue, createRunTaskQueue } from "@acp/worker-queues";
 import type { AdapterRunRecordStore, RunProjectionStore } from "@acp/persistence";
 import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger } from "@acp/observability";
 import { resolveIntegrationConfiguration } from "@acp/config-loader";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { buildFollowupContextFromProjection } from "../integration/followup-context.ts";
-import { stop_cancelled_worker } from "../integration/run-control.ts";
+import { fail_run, stop_worker } from "../integration/run-control.ts";
+import { is_paid_worker, resolveRunWorkspace } from "../integration/run-evidence.ts";
+import { DailyLimitError, note_daily_limit, pay_for_worker_call, type WorkerCall } from "../integration/spend-guard.ts";
 
 interface FixRequest {
   attempt: number;
   sent: boolean;
-}
-
-async function fail_run(store: RunProjectionStore, run_id: string, message: string): Promise<void> {
-  const now = new Date().toISOString();
-  await store.update(run_id, (current) =>
-    is_run_ended(current.run.state)
-      ? undefined
-      : {
-          ...current,
-          run: { ...current.run, state: "failed", phase: "failed", updatedAt: now },
-          nextAction: "escalate",
-          workerSummary: message,
-          events: [
-            ...current.events,
-            {
-              id: `event-${run_id}-fix-request-failed-${Date.now()}`,
-              runId: run_id,
-              taskId: current.run.taskId,
-              type: "run_failed",
-              occurredAt: now,
-              source: "worker",
-              payload: { message }
-            }
-          ],
-          updatedAt: now
-        }
-  );
 }
 
 export async function processRemediationTask(
@@ -94,7 +69,7 @@ export async function processRemediationTask(
     return { runId, status: "remediation_obsolete" };
   }
 
-  const { adapter } = await resolveWorkerAdapter(task.workerAdapterId, integration, {
+  const { adapter, manifest } = await resolveWorkerAdapter(task.workerAdapterId, integration, {
     adapterRunRecordStore
   });
   const followupContext = buildFollowupContextFromProjection(projection, task);
@@ -106,6 +81,21 @@ export async function processRemediationTask(
       : "adapter-record";
 
   log.info("processing remediation job", { adapterRunId, attempt, prNumber: followupContext?.github?.prNumber });
+
+  let worker_call: WorkerCall | undefined;
+  if (is_paid_worker(resolveRunWorkspace(manifest.id, integration))) {
+    try {
+      worker_call = await pay_for_worker_call(redis, integration, projection.run, nextAttempt);
+    } catch (error) {
+      if (!(error instanceof DailyLimitError)) {
+        throw error;
+      }
+      await note_daily_limit(runProjectionStore, runId, error);
+      await createRemediationQueue(redis).add("remediation", job.data, { delay: error.delay_ms });
+      log.warn("fix request postponed", { reason: error.message });
+      return { runId, status: "daily_limit" };
+    }
+  }
 
   // Saved before sending, so that a repeated job cannot send the same request again.
   const started = await runProjectionStore.update(runId, (current) => {
@@ -123,6 +113,8 @@ export async function processRemediationTask(
         updatedAt: occurredAt,
         metadata: {
           ...metadata,
+          worker_call,
+          deadline_at: metadata.deadline_at ?? new Date(Date.now() + integration.limits.runTimeMs).toISOString(),
           fix_request: { attempt: nextAttempt, sent: false } satisfies FixRequest,
           lastRemediation: {
             attempt: nextAttempt,
@@ -181,7 +173,7 @@ export async function processRemediationTask(
 
   if (sent && is_run_ended(sent.run.state)) {
     // Cancelled while the request was sent: the new work must be stopped as well.
-    await stop_cancelled_worker(runProjectionStore, adapter, runId, { again: true });
+    await stop_worker(runProjectionStore, adapter, runId, { again: true });
     return { runId, status: "run_ended" };
   }
 

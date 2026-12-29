@@ -17,7 +17,7 @@ const OUTCOMES: ReadonlyArray<RunState> = [
 export const RUN_TRANSITIONS: Readonly<Record<RunState, ReadonlyArray<RunState>>> = {
   created: ["validated", "queued", "failed", "cancelled"],
   validated: ["queued", "failed", "cancelled"],
-  queued: ["submitted", "running", "waiting_for_external_event", "collecting_evidence", "awaiting_human", "failed", "cancelled"],
+  queued: ["submitted", "running", "waiting_for_external_event", "collecting_evidence", "awaiting_human", "failed", "cancelled", "escalated"],
   submitted: ["running", "waiting_for_external_event", "collecting_evidence", "awaiting_human", "failed", "cancelled"],
   running: ["waiting_for_external_event", "collecting_evidence", "awaiting_human", "failed", "cancelled", "escalated"],
   waiting_for_external_event: ["running", "collecting_evidence", "awaiting_human", "failed", "cancelled", "escalated"],
