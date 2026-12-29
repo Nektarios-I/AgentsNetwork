@@ -11,7 +11,7 @@ import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { buildFollowupContextFromProjection } from "../integration/followup-context.ts";
 import { fail_run, stop_worker } from "../integration/run-control.ts";
 import { is_paid_worker, resolveRunWorkspace } from "../integration/run-evidence.ts";
-import { DailyLimitError, note_daily_limit, pay_for_worker_call, type WorkerCall } from "../integration/spend-guard.ts";
+import { PostponedError, note_postponed, pay_for_worker_call, type WorkerCall } from "../integration/spend-guard.ts";
 
 interface FixRequest {
   attempt: number;
@@ -87,13 +87,13 @@ export async function processRemediationTask(
     try {
       worker_call = await pay_for_worker_call(redis, integration, projection.run, nextAttempt);
     } catch (error) {
-      if (!(error instanceof DailyLimitError)) {
+      if (!(error instanceof PostponedError)) {
         throw error;
       }
-      await note_daily_limit(runProjectionStore, runId, error);
+      await note_postponed(runProjectionStore, runId, error);
       await createRemediationQueue(redis).add("remediation", job.data, { delay: error.delay_ms });
       log.warn("fix request postponed", { reason: error.message });
-      return { runId, status: "daily_limit" };
+      return { runId, status: error.phase };
     }
   }
 

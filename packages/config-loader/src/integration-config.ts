@@ -25,7 +25,7 @@ export interface PerplexityIntegrationConfig {
 }
 
 export interface ReviewerConfig {
-  provider: "perplexity" | "cursor";
+  provider: "perplexity" | "cursor" | "claude-code";
   mode: IntegrationMode;
   /** The provider's own default when it is missing. */
   model?: string;
@@ -132,9 +132,14 @@ export function resolveIntegrationConfiguration(
 
   const reviewer_model = env.ACP_REVIEWER_MODEL?.trim() || undefined;
   const provider = env.ACP_REVIEWER?.trim() || "perplexity";
-  if (provider !== "perplexity" && provider !== "cursor") {
-    throw new Error(`ACP_REVIEWER is "${provider}", but it must be "perplexity" or "cursor".`);
+  if (provider !== "perplexity" && provider !== "cursor" && provider !== "claude-code") {
+    throw new Error(`ACP_REVIEWER is "${provider}", but it must be "perplexity", "cursor" or "claude-code".`);
   }
+  const reviewer_setting = {
+    perplexity: "ACP_PERPLEXITY_API_KEY",
+    cursor: "ACP_CURSOR_API_KEY",
+    "claude-code": "ACP_CLAUDE_CODE_CLI_COMMAND"
+  }[provider];
 
   const hasPatAuth = isTruthy(githubToken);
   const hasAppAuth = isTruthy(appId) && isTruthy(privateKey) && isTruthy(installationId);
@@ -165,10 +170,10 @@ export function resolveIntegrationConfiguration(
     },
     reviewer: {
       provider,
-      mode: isTruthy(provider === "cursor" ? cursorApiKey : perplexityApiKey) ? "live" : "stub",
+      mode: isTruthy(env[reviewer_setting]) ? "live" : "stub",
       model: reviewer_model,
       timeoutMs: readPositiveInteger(env.ACP_REVIEWER_TIMEOUT_MS, 600_000),
-      missing: provider === "cursor" ? "ACP_CURSOR_API_KEY" : "ACP_PERPLEXITY_API_KEY"
+      missing: reviewer_setting
     },
     checks: {
       command: env.ACP_TEST_COMMAND?.trim() || undefined,

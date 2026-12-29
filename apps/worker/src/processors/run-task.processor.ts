@@ -44,6 +44,7 @@ import {
   EvidenceStore,
   GitHubPullRequestIndex,
   HumanRequestStore,
+  ProviderPauseStore,
   UsageStore,
   type RunProjection,
   type RunProjectionStore,
@@ -55,12 +56,13 @@ import type { StructuredLogger } from "@acp/observability";
 import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observability";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { createReviewerFromIntegration, runReview } from "../integration/reviewer.ts";
-import type { ReviewOutcome } from "@acp/reviewer-perplexity";
+import { ProviderPausedError, type ReviewOutcome } from "@acp/reviewer-perplexity";
 import { isTerminalAdapterStatus, shouldDeferForAsyncAdapterCompletion } from "../integration/async-adapter.ts";
 import {
   captureRunBaseline,
   collectRunEvidence,
   is_paid_worker,
+  uses_plan,
   resolveRunWorkspace,
   type WorkspaceBaseline
 } from "../integration/run-evidence.ts";
@@ -68,8 +70,10 @@ import type { RunWorktree } from "@acp/evidence";
 import { RunEndedError, advance_run, stop_worker, watch_run_end } from "../integration/run-control.ts";
 import { prepare_run_workspace } from "../integration/run-workspace.ts";
 import {
-  DailyLimitError,
-  note_daily_limit,
+  PlanLimitError,
+  PostponedError,
+  check_plan,
+  note_postponed,
   pay_for_worker_call,
   reserve_spend,
   settle_review,
@@ -366,7 +370,10 @@ export async function processRunTask(
     task,
     (run.metadata.budget_grants as number | undefined) ?? 0
   );
-  const { workerCallUsd, reviewCallUsd, dailyUsd } = integration.limits;
+  const { dailyUsd } = integration.limits;
+  const workerCallUsd = uses_plan(adapterManifest.id) ? 0 : integration.limits.workerCallUsd;
+  const plan_review = uses_plan(integration.reviewer.provider);
+  const reviewCallUsd = plan_review ? 0 : integration.limits.reviewCallUsd;
   const paid_review = integration.reviewer.mode === "live";
   const worker_step = { requests: paid_worker ? 1 : 0, reviewer_calls: 0, cost_usd: paid_worker ? workerCallUsd : 0 };
   const review_step = { requests: 1, reviewer_calls: 1, cost_usd: paid_review ? reviewCallUsd : 0 };
@@ -817,17 +824,20 @@ export async function processRunTask(
           duration_ms: Date.now() - review_started,
           request_count,
           snippet: {
-            source: "unavailable",
-            estimation_confidence: "none",
-            notes: "Reviewer did not return usage.",
-            ...reported,
+            ...(reported ?? {
+              source: "unavailable" as const,
+              estimation_confidence: "none" as const,
+              notes: "Reviewer did not return usage."
+            }),
             model: reported?.model ?? integration.reviewer.model,
             ...(paid_review && !cost_known
               ? {
                   source: "locally_estimated" as const,
                   estimation_confidence: "low" as const,
                   cost_usd,
-                  notes: "Estimate set by ACP_REVIEW_CALL_ESTIMATE_USD."
+                  notes: plan_review
+                    ? "Covered by the provider's plan."
+                    : "Estimate set by ACP_REVIEW_CALL_ESTIMATE_USD."
                 }
               : {})
           }
@@ -841,11 +851,18 @@ export async function processRunTask(
         task,
         missing: integration.reviewer.missing,
         before_request: async () => {
-          reservations.push(await reserve_spend(redis, reviewCallUsd, dailyUsd));
+          if (plan_review) {
+            await check_plan(redis, integration.reviewer.provider);
+          }
+          reservations.push(await reserve_spend(redis, reviewCallUsd, plan_review ? -1 : dailyUsd));
         }
       });
     } catch (error) {
       await record_review();
+      if (error instanceof ProviderPausedError) {
+        await new ProviderPauseStore(redis).pause(integration.reviewer.provider, error.until);
+        throw new PlanLimitError(integration.reviewer.provider, error.until, error.message);
+      }
       throw error;
     }
     await record_review(review_outcome);
@@ -1256,11 +1273,11 @@ export async function processRunTask(
       return { runId, status: "run_ended" };
     }
 
-    if (error instanceof DailyLimitError) {
-      await note_daily_limit(runProjectionStore, runId, error);
+    if (error instanceof PostponedError) {
+      await note_postponed(runProjectionStore, runId, error);
       await createRunTaskQueue(redis).add("run-task", job.data, { delay: error.delay_ms });
       log.warn("run postponed", { reason: error.message });
-      return { runId, status: "daily_limit" };
+      return { runId, status: error.phase };
     }
 
     const message = error instanceof Error ? error.message : String(error);

@@ -1,18 +1,18 @@
 adapter:
   id: "claude-code"
   name: "Claude Code"
-  version: "0.1.0"
+  version: "0.2.0"
   mode: "local_cli"
   enabled: false
 
 execution:
   requiresGithub: false
-  requiresNetwork: false
+  requiresNetwork: true
   canCreatePr: false
   canEditLocalFiles: true
-  canRunTests: true
+  canRunTests: false
   canCancelRun: true
-  canResumeRun: false
+  canResumeRun: true
 
 environment:
   command: "claude"

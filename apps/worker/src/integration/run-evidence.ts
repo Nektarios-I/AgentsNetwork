@@ -33,6 +33,11 @@ export function is_paid_worker(workspace: RunWorkspace): boolean {
   return workspace.collection !== "simulated";
 }
 
+/** Workers and reviewers that a subscription covers. They use up a plan, not money. */
+export function uses_plan(provider: string): boolean {
+  return provider === "claude-code";
+}
+
 /** Where a worker's change can be read from. */
 export function resolveRunWorkspace(adapter_id: string, integration: ResolvedIntegrationConfiguration): RunWorkspace {
   if (adapter_id === "cursor-agent") {

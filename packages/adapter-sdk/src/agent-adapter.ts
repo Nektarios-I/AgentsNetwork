@@ -21,12 +21,14 @@ export interface AdapterSubmissionResult {
 /** What a worker call used, as reported by the provider. */
 export type AdapterUsage = Pick<
   ProviderUsageSnippet,
-  "input_tokens" | "output_tokens" | "cached_tokens" | "total_tokens" | "cost_usd" | "model"
+  "input_tokens" | "output_tokens" | "cached_tokens" | "total_tokens" | "cost_usd" | "model" | "notes"
 >;
 
 export interface AdapterStatusResult {
   /** Only with a final state, and only what the provider really reported. */
   usage?: AdapterUsage;
+  /** With "running": the provider's plan is used up. The adapter continues when asked after `until`. */
+  paused?: { until: string; reason: string };
   state:
     | "created"
     | "queued"
