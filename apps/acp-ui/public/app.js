@@ -5,6 +5,12 @@
     return new URLSearchParams(window.location.search).get(name);
   }
 
+  /** Text of agents, tasks and errors must never become HTML. */
+  function esc(value) {
+    const signs = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    return String(value ?? "").replace(/[&<>"']/g, (sign) => signs[sign]);
+  }
+
   async function apiFetch(path, options = {}) {
     const method = String(options.method || "GET").toUpperCase();
     const headers = { ...(options.headers || {}) };
@@ -133,12 +139,12 @@
     for (const event of sorted) {
       const payloadPreview =
         event.payload && Object.keys(event.payload).length > 0
-          ? `<details><summary>payload</summary><pre>${formatJson(event.payload)}</pre></details>`
+          ? `<details><summary>payload</summary><pre>${esc(formatJson(event.payload))}</pre></details>`
           : "";
       html += `<tr>
-      <td class="mono">${event.occurredAt ?? "—"}</td>
-      <td><strong>${event.type ?? "—"}</strong></td>
-      <td>${event.source ?? "—"}${payloadPreview}</td>
+      <td class="mono">${esc(event.occurredAt ?? "—")}</td>
+      <td><strong>${esc(event.type ?? "—")}</strong></td>
+      <td>${esc(event.source ?? "—")}${payloadPreview}</td>
     </tr>`;
     }
 
@@ -190,6 +196,7 @@
   }
 
   window.acpUi = {
+    esc,
     qs,
     apiFetch,
     showMessage,

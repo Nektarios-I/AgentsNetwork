@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { TaskSchema } from "@acp/contracts";
-import { is_local_request, PolicyConfigError } from "@acp/config-loader";
+import { PolicyConfigError } from "@acp/config-loader";
 import { check_task, submit_task, TaskRejectedError, type CheckedTask } from "../lib/submit-task.ts";
 import type { DependencyContainer } from "../server/dependency-container.ts";
 
@@ -10,10 +10,6 @@ export function registerTasksRoutes(app: FastifyInstance, dependencies: Dependen
     if (!parsed.success) {
       reply.code(400);
       return { message: "The task is not valid.", issues: parsed.error.issues };
-    }
-    if (parsed.data.acceptance_commands?.length && !is_local_request(request.headers)) {
-      reply.code(403);
-      return { message: "Tasks with commands are accepted only from this machine." };
     }
 
     let checked: CheckedTask;

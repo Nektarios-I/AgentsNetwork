@@ -12,7 +12,9 @@ replicaCount:
   worker: 1
 
 ingress:
-  enabled: true
+  # ACP has no authentication: whoever reaches the API can start work and approve it.
+  # Turn this on only behind a proxy that asks for a login.
+  enabled: false
   host: acp.local
 
 serviceMonitor:

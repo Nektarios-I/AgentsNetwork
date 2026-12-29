@@ -27,7 +27,7 @@
 
   <script src="/app.js"></script>
   <script>
-    const { apiFetch, showMessage, copyText } = window.acpUi;
+    const { esc, apiFetch, showMessage, copyText } = window.acpUi;
     const listEl = document.getElementById("runs-list");
     const messageEl = document.getElementById("message");
     const sourceHint = document.getElementById("source-hint");
@@ -63,17 +63,17 @@
       let html = "<table><thead><tr><th>Run ID</th><th>Task</th><th>Adapter</th><th>State</th><th>Risk</th><th>Phase</th><th>Actor</th><th>Cycle</th><th>Waiting</th><th>Updated</th></tr></thead><tbody>";
       for (const run of runs) {
         html += `<tr>
-          <td class="mono"><a href="/run-detail.html?runId=${encodeURIComponent(run.id)}">${run.id}</a>
-            <button class="btn-small copy-runid" data-runid="${run.id}" type="button">Copy</button></td>
-          <td class="mono">${run.taskId}</td>
-          <td>${run.adapterId}</td>
-          <td>${run.state}</td>
-          <td>${run.risk_tier || "—"}</td>
-          <td>${run.phase || "—"}</td>
-          <td>${run.actor || "—"}</td>
-          <td>${run.cycle ?? "—"}</td>
-          <td>${renderWaiting(run.waiting)}</td>
-          <td class="mono">${run.updatedAt}</td>
+          <td class="mono"><a href="/run-detail.html?runId=${encodeURIComponent(run.id)}">${esc(run.id)}</a>
+            <button class="btn-small copy-runid" data-runid="${esc(run.id)}" type="button">Copy</button></td>
+          <td class="mono">${esc(run.taskId)}</td>
+          <td>${esc(run.adapterId)}</td>
+          <td>${esc(run.state)}</td>
+          <td>${esc(run.risk_tier || "—")}</td>
+          <td>${esc(run.phase || "—")}</td>
+          <td>${esc(run.actor || "—")}</td>
+          <td>${esc(run.cycle ?? "—")}</td>
+          <td>${esc(renderWaiting(run.waiting))}</td>
+          <td class="mono">${esc(run.updatedAt)}</td>
         </tr>`;
       }
       html += "</tbody></table>";
@@ -90,12 +90,12 @@
       let html = "<table><thead><tr><th>Run ID</th><th>Task</th><th>Objective</th><th>Adapter</th><th>Submitted</th></tr></thead><tbody>";
       for (const run of runs) {
         html += `<tr>
-          <td class="mono"><a href="/run-detail.html?runId=${encodeURIComponent(run.runId)}">${run.runId}</a>
-            <button class="btn-small copy-runid" data-runid="${run.runId}" type="button">Copy</button></td>
-          <td class="mono">${run.taskId}</td>
-          <td>${run.objective}</td>
-          <td>${run.adapter}</td>
-          <td class="mono">${run.submittedAt}</td>
+          <td class="mono"><a href="/run-detail.html?runId=${encodeURIComponent(run.runId)}">${esc(run.runId)}</a>
+            <button class="btn-small copy-runid" data-runid="${esc(run.runId)}" type="button">Copy</button></td>
+          <td class="mono">${esc(run.taskId)}</td>
+          <td>${esc(run.objective)}</td>
+          <td>${esc(run.adapter)}</td>
+          <td class="mono">${esc(run.submittedAt)}</td>
         </tr>`;
       }
       html += "</tbody></table>";
@@ -117,7 +117,7 @@
 
       if (!body.ok) {
         showMessage(messageEl, body.error || "Failed to load runs", "error");
-        listEl.innerHTML = `<p class="status-down">${body.error || "Failed"}</p>`;
+        listEl.innerHTML = `<p class="status-down">${esc(body.error || "Failed")}</p>`;
         if (body.error && body.error.includes("start the stack")) {
           listEl.innerHTML += '<p><a href="/stack.html">Start stack first</a></p>';
         }

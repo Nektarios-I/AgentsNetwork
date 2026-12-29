@@ -7,6 +7,6 @@ resources:
   - redis.yaml
   - control-plane.yaml
   - worker.yaml
-  - ingress.yaml
+  # ingress.yaml is left out on purpose: ACP has no authentication. Add it only behind a login.
   - servicemonitor.yaml
   - otel-collector.yaml

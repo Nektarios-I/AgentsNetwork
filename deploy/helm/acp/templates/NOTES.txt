@@ -1,0 +1,7 @@
+ACP has no authentication. Whoever reaches the API can start work and approve it.
+{{ if .Values.ingress.enabled }}
+WARNING: the Ingress for {{ .Values.ingress.host }} is on. Make sure that a proxy in front of it asks for a login.
+{{ else }}
+The API is reachable inside the cluster only. To use it from your machine:
+  kubectl -n {{ include "acp.namespace" . }} port-forward service/acp-control-plane 3000:80
+{{ end }}

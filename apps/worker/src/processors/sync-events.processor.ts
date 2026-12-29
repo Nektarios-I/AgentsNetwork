@@ -89,11 +89,13 @@ export async function processSyncEventsTask(
     return { runId, source, status: "ignored_unknown_source", eventType };
   }
 
+  let work_was_merged = false;
   const updated =
-    (await runProjectionStore.update(runId, (current) => ({
-      ...current,
-      ...applyGitHubWebhookToProjection({ projection: current, eventType, action, payload }).projection
-    }))) ?? projection;
+    (await runProjectionStore.update(runId, (current) => {
+      const next = applyGitHubWebhookToProjection({ projection: current, eventType, action, payload }).projection;
+      work_was_merged = next.run.state === "collecting_evidence" && current.run.state !== "collecting_evidence";
+      return { ...current, ...next };
+    })) ?? projection;
 
   const pullRequestNumber = (updated.run.metadata as { githubPullRequest?: { number?: number } }).githubPullRequest?.number;
   if (pullRequestNumber && projection.adapterRunId) {
@@ -104,7 +106,10 @@ export async function processSyncEventsTask(
   }
 
   const task = updated.task;
-  if (task && should_reevaluate_checks(updated.nextAction, updated.run, loadPolicy(task.policyProfile).policy)) {
+  if (task && work_was_merged) {
+    await createRunTaskQueue(redis).add("run-task", { runId, taskId: task.id, task } satisfies RunTaskJobData);
+    log.info("pull request was merged; run queued for evaluation", { runId });
+  } else if (task && should_reevaluate_checks(updated.nextAction, updated.run, loadPolicy(task.policyProfile).policy)) {
     await createRunTaskQueue(redis).add(
       "run-task",
       { runId, taskId: task.id, task } satisfies RunTaskJobData,
