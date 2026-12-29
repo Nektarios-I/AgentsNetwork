@@ -1,19 +1,11 @@
-import type {
-  EvidenceBundle,
-  PolicyConfig,
-  ProviderUsageSnippet,
-  ReviewDecision,
-  ReviewRequest
-} from "@acp/contracts";
+import type { EvidenceBundle, PolicyConfig, ReviewRequest } from "@acp/contracts";
 import { ReviewerVerdictSchema } from "@acp/contracts";
 import { z } from "zod";
 import { REVIEWER_INSTRUCTIONS, buildReviewerPrompt } from "./prompt-builder.ts";
-import { parseReviewerResponse, toReviewDecision } from "./response-parser.ts";
-import { normalizeDecision } from "./verdict-normalizer.ts";
+import { ProviderRequestError, review_with, type ReviewOptions, type ReviewOutcome } from "./structured-review.ts";
 
 const DEFAULT_MODEL = "sonar";
 const DEFAULT_TIMEOUT_MS = 120_000;
-const MAX_ATTEMPTS = 2;
 const MAX_OUTPUT_TOKENS = 8_000;
 
 export interface PerplexityReviewerConfig {
@@ -21,33 +13,6 @@ export interface PerplexityReviewerConfig {
   baseUrl?: string;
   model?: string;
   timeoutMs?: number;
-}
-
-export interface ReviewOutcome {
-  decision: ReviewDecision;
-  usage?: ProviderUsageSnippet;
-  /** Paid calls made for this decision. */
-  request_count?: number;
-  /** The provider was busy or did not answer; the same review may succeed later. */
-  temporary?: boolean;
-}
-
-export interface ReviewOptions {
-  /** Runs before each paid request. What it throws ends the review. */
-  before_request?: () => Promise<void>;
-}
-
-class ProviderRequestError extends Error {
-  readonly temporary: boolean;
-  /** The provider refused the request, so it was not billed. */
-  readonly refused: boolean;
-
-  constructor(message: string, kind: { temporary: boolean; refused: boolean }, cause?: unknown) {
-    super(message, { cause });
-    this.name = "ProviderRequestError";
-    this.temporary = kind.temporary;
-    this.refused = kind.refused;
-  }
 }
 
 /** The parts of an Agent API response that are used here. */
@@ -75,28 +40,6 @@ const AgentResponseSchema = z.object({
 
 type AgentResponse = z.infer<typeof AgentResponseSchema>;
 
-function addUsage(total: ProviderUsageSnippet | undefined, response: AgentResponse, model: string): ProviderUsageSnippet {
-  const usage = response.usage;
-  if (!usage) {
-    return (
-      total ?? { source: "unavailable", estimation_confidence: "none", notes: "Provider response did not include usage." }
-    );
-  }
-
-  const add = (left: number | undefined, right: number | null | undefined): number | undefined =>
-    right === undefined || right === null ? left : (left ?? 0) + right;
-
-  return {
-    source: "provider_reported",
-    estimation_confidence: "high",
-    model: response.model ?? model,
-    input_tokens: add(total?.input_tokens, usage.input_tokens),
-    output_tokens: add(total?.output_tokens, usage.output_tokens),
-    total_tokens: add(total?.total_tokens, usage.total_tokens),
-    cost_usd: add(total?.cost_usd, usage.cost?.total_cost)
-  };
-}
-
 export class PerplexityReviewer {
   private readonly config: PerplexityReviewerConfig;
   private readonly model: string;
@@ -112,83 +55,41 @@ export class PerplexityReviewer {
     return buildReviewerPrompt({ request, evidence, policy });
   }
 
-  /** A review that cannot be obtained becomes a question for a person, not an error. */
-  async review(
+  review(
     request: ReviewRequest,
     evidence: EvidenceBundle,
     policy: PolicyConfig,
-    options: ReviewOptions = {}
+    options?: ReviewOptions
   ): Promise<ReviewOutcome> {
-    const prompt = this.buildPrompt(request, evidence, policy);
-    const evidence_refs = [request.evidenceBundleId, ...evidence.references];
-    let usage: ProviderUsageSnippet | undefined;
-    let request_count = 0;
-    let problem = "";
-    let temporary = false;
-    let stopped: unknown;
-
-    try {
-      while (request_count < MAX_ATTEMPTS) {
-        const correction = problem ? `\n\nYour previous answer was not usable: ${problem}\nAnswer again as specified.` : "";
-        try {
-          await options.before_request?.();
-        } catch (error) {
-          stopped = error;
-          throw error;
-        }
-        request_count += 1;
-        const response = await this.send(prompt + correction);
-        usage = addUsage(usage, response, this.model);
-
-        if (response.status && response.status !== "completed") {
-          problem = `the response ended with status "${response.status}". ${response.error?.message ?? ""}`.trim();
-          continue;
-        }
-
-        const text = response.output
-          .filter((item) => item.type === "message")
-          .flatMap((item) => item.content ?? [])
-          .filter((part) => part.type === "output_text")
-          .map((part) => part.text ?? "")
-          .join("");
-        const parsed = parseReviewerResponse(text);
-        if (parsed.ok) {
-          return { decision: toReviewDecision(parsed.verdict, evidence_refs), usage, request_count };
-        }
-        problem = parsed.problem;
+    const model = {
+      name: "Perplexity",
+      send: async (prompt: string) => {
+        const response = await this.send(prompt);
+        const { usage } = response;
+        return {
+          problem:
+            response.status && response.status !== "completed"
+              ? `the response ended with status "${response.status}". ${response.error?.message ?? ""}`.trim()
+              : undefined,
+          text: response.output
+            .filter((item) => item.type === "message")
+            .flatMap((item) => item.content ?? [])
+            .filter((part) => part.type === "output_text")
+            .map((part) => part.text ?? "")
+            .join(""),
+          usage: usage
+            ? {
+                model: response.model ?? this.model,
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                total_tokens: usage.total_tokens,
+                cost_usd: usage.cost?.total_cost ?? undefined
+              }
+            : undefined
+        };
       }
-
-      problem = `The reviewer gave no valid verdict in ${MAX_ATTEMPTS} attempts: ${problem}`;
-    } catch (error) {
-      if (error === stopped) {
-        throw error;
-      }
-      problem = error instanceof Error ? error.message : String(error);
-      if (error instanceof ProviderRequestError) {
-        temporary = error.temporary;
-        request_count -= error.refused ? 1 : 0;
-      }
-    }
-
-    return {
-      temporary,
-      decision: normalizeDecision({
-        verdict: "escalate",
-        severity: "high",
-        confidence: "low",
-        summary: `Live Perplexity review failed: ${problem}`,
-        reasons: [problem],
-        needsRemediation: false,
-        shouldEscalate: true,
-        evidenceReferences: evidence_refs
-      }),
-      usage: usage ?? {
-        source: "unavailable",
-        estimation_confidence: "none",
-        notes: "Review failed before usage could be captured."
-      },
-      request_count
     };
+    return review_with(model, request, evidence, policy, options);
   }
 
   private async send(input: string): Promise<AgentResponse> {

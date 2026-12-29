@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Check-in — ACP Control Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="Check-in">
+  <nav class="nav"></nav>
+  <main>
+    <h1>Check-in</h1>
+    <div class="actions">
+      <label>Period
+        <select id="hours">
+          <option value="12">Last 12 hours</option>
+          <option value="24" selected>Last 24 hours</option>
+          <option value="72">Last 3 days</option>
+          <option value="168">Last 7 days</option>
+        </select>
+      </label>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+    <div id="message" class="message" role="status" hidden></div>
+    <p id="cost"></p>
+    <div id="groups"></div>
+  </main>
+  <script src="/app.js"></script>
+  <script src="/checkin.js"></script>
+</body>
+</html>

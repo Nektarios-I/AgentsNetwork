@@ -3,7 +3,7 @@ import type { CheckResult } from "@acp/contracts";
 import { redactSecrets } from "./redact.ts";
 
 export interface CheckCommandInput {
-  /** Set by the operator in the environment, never taken from a task. */
+  /** Set by the user, in the environment or with the task. Never taken from a worker. */
   command: string;
   cwd: string;
   timeout_ms: number;

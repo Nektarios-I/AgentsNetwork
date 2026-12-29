@@ -25,7 +25,7 @@ the owner checks in once or twice a day.
 | Phases 1 to 3: baseline, runtime, real review | | on `main`; reviewed as pull requests 6 to 8 of the private archive |
 | A: C5, C6, H1, H6, no duplicate submissions | `section-a-control` | done; see its pull request for CI |
 | B: H4 and daily limit, H10, H11, H12, run time limit, stop after repeated failures, one worktree and branch per run | `section-b-unattended` | done; stacked on section A |
-| C: task queue, parking, pull requests with evidence, check-in summary, configurable reviewer | `section-c-outer-loop` | open |
+| C: task queue, parking, pull requests with evidence, check-in summary, configurable reviewer | `section-c-outer-loop` | done with stand-ins, not proven live; stacked on section B |
 | D: three live runs | | needs the owner's repository and spending limit |
 | E: ten tasks, agent alone against ACP | | needs the owner's approval of tasks and budget |
 | Full UI | | only after the owner has seen E |
@@ -54,6 +54,17 @@ the owner checks in once or twice a day.
 | H11 | Lost updates; job queued before the run is saved | fixed | `tests/e2e/recovery.e2e.ts`, `control-cancel.e2e.ts` | Atomic saves came with section A. A run whose job was lost stayed there for ever; the worker now looks for such runs every 30 seconds |
 | H12 | No retries or backoff | fixed | `tests/e2e/recovery.e2e.ts` | One 503 of the reviewer led to a question; now three attempts with growing delay. Submissions and fix requests are never repeated |
 | H13 | Network exposure and webhook signatures | partly fixed | `tests/integration/redis-local-parse.test.ts` | Redis part done: loopback only, protected mode on. Remaining: service binding, raw-body signatures, Ingress |
+| N1 | Without a reviewer key, the stub reviewer approved real work | fixed | `tests/e2e/reviewer.e2e.ts` | Found in section C: a live run completed on the stub's approval. It now asks the owner and names the missing setting |
+
+## Section C
+
+| Part | Test |
+|---|---|
+| Queue: order, dependencies, parking, one start per task, only local requests | `tests/e2e/queue.e2e.ts` |
+| Acceptance commands and protected files; check-in | `tests/e2e/acceptance.e2e.ts` |
+| Pull request with evidence, retries, stacking, refusals | `tests/e2e/pull-request.e2e.ts` |
+| Reviewer choice | `tests/e2e/reviewer.e2e.ts`, `fresh-agent.test.ts` |
+| CLI and page | `tests/integration/dev-cli-queue.test.ts`, `apps/acp-ui/tests/check-in.test.ts`; the page was also checked by hand in a browser with a stub stack |
 
 ## Decisions and notes
 
@@ -125,6 +136,21 @@ the owner checks in once or twice a day.
 - **Tests and Redis:** five tests passed an in-memory stand-in to BullMQ, which then used the
   default Redis of the machine. Queues now refuse anything but a real connection.
 - **Review after a crash:** if ACP stops during a paid review, the review is made again.
+- **Acceptance commands** are stored with the task before the worker starts, and ACP runs them
+  after it. The worker cannot change the commands, but it can change files they run, such as a
+  test or `package.json`. List those as protected paths: a change there fails the task's checks.
+- **Dependent tasks** wait until the first one is finished and start from its result. Their pull
+  request goes to the first one's branch, so merge the first one before the second.
+- **Pull requests:** the branch is pushed only if a remote of the workspace is the target
+  repository and the task started from a commit that is already on GitHub. Otherwise the push
+  would publish the owner's local commits. ACP has no code that merges. Known limit: if the first
+  pull request was merged and its branch deleted before a dependent task ends, the second one
+  cannot be opened by ACP; its branch stays and the check-in says so.
+- **Fresh-context review** (`ACP_REVIEWER=cursor`): the agent gets a throwaway copy, no project or
+  user settings and Cursor's sandbox. The sandbox limits shell commands; it can still read other
+  files of the machine. SDK 1.0.24 cannot restrict an agent to reading. Untested against Cursor.
+- **Other websites:** the UI server and the queue refuse requests with a foreign Host or Origin.
+  Still open: other API routes without this check, and older UI pages that build HTML from agent text.
 - **Tests changed with the behaviour in section B:** `review-loop.e2e.ts` lets its stand-in
   worker edit the run's folder instead of the shared one, and one test in
   `control-runs.e2e.ts` fails every delivery of a job, because single failures are now retried.

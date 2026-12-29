@@ -129,7 +129,12 @@ function buildExecutionContext(
   workspace_path?: string
 ): ExecutionContext {
   const answers = format_human_answers(human_answers);
-  const instructions = [task.instructions, answers && `Answers from the user:\n${answers}`].filter(Boolean).join("\n\n");
+  const rules = [
+    task.acceptance_commands?.length &&
+      `Your work is accepted only if these commands succeed. They are run for you afterwards:\n${task.acceptance_commands.join("\n")}`,
+    task.protected_paths?.length && `Do not change these protected files or folders:\n${task.protected_paths.join("\n")}`
+  ];
+  const instructions = [task.instructions, ...rules, answers && `Answers from the user:\n${answers}`].filter(Boolean).join("\n\n");
 
   return {
     taskId: task.id,
@@ -362,7 +367,7 @@ export async function processRunTask(
     (run.metadata.budget_grants as number | undefined) ?? 0
   );
   const { workerCallUsd, reviewCallUsd, dailyUsd } = integration.limits;
-  const paid_review = integration.perplexity.mode === "live";
+  const paid_review = integration.reviewer.mode === "live";
   const worker_step = { requests: paid_worker ? 1 : 0, reviewer_calls: 0, cost_usd: paid_worker ? workerCallUsd : 0 };
   const review_step = { requests: 1, reviewer_calls: 1, cost_usd: paid_review ? reviewCallUsd : 0 };
   const measure_budget = async (
@@ -758,7 +763,12 @@ export async function processRunTask(
       active_limit: pre_review_budget.active_limit
     });
   } else {
-    const reviewer = createReviewerFromIntegration(integration.perplexity);
+    const reviewer = createReviewerFromIntegration(
+      integration,
+      worktree && workspace_baseline && reviewed_snapshot
+        ? { worktree, baseline: workspace_baseline.snapshot, snapshot: reviewed_snapshot }
+        : undefined
+    );
     const { text: compact_context, diff_truncated } = build_review_context({
       task,
       evidence: evidenceBundle,
@@ -798,7 +808,7 @@ export async function processRunTask(
       }
       await usageStore.save(
         build_usage_record({
-          provider: "perplexity",
+          provider: integration.reviewer.provider,
           tool: "reviewer",
           task_id: taskId,
           run_id: runId,
@@ -811,7 +821,7 @@ export async function processRunTask(
             estimation_confidence: "none",
             notes: "Reviewer did not return usage.",
             ...reported,
-            model: reported?.model ?? integration.perplexity.model,
+            model: reported?.model ?? integration.reviewer.model,
             ...(paid_review && !cost_known
               ? {
                   source: "locally_estimated" as const,
@@ -829,6 +839,7 @@ export async function processRunTask(
       review_outcome = await runReview(reviewer, reviewRequest, evidenceBundle, policy, {
         attempt: run.currentAttempt,
         task,
+        missing: integration.reviewer.missing,
         before_request: async () => {
           reservations.push(await reserve_spend(redis, reviewCallUsd, dailyUsd));
         }

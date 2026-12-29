@@ -18,7 +18,8 @@ export function evaluateCompletionGate(evidence: EvidenceBundle): CompletionGate
 
   if (evidence.collection) {
     const checks = evidence.checks ?? [];
-    if (checks.length === 0) {
+    // That protected files are unchanged says nothing about whether the change works.
+    if (!checks.some(({ exit_code }) => exit_code !== undefined)) {
       return { allowed: false, reason: "No local tests ran. Set ACP_TEST_COMMAND to the project's test command." };
     }
 

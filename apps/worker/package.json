@@ -16,8 +16,8 @@
     "@acp/adapter-cursor-agent": "workspace:*",
     "@acp/adapter-gemini-cli": "workspace:*",
     "@acp/adapter-sdk": "workspace:*",
-    "@acp/contracts": "workspace:*",
     "@acp/config-loader": "workspace:*",
+    "@acp/contracts": "workspace:*",
     "@acp/evidence": "workspace:*",
     "@acp/github-integration": "workspace:*",
     "@acp/observability": "workspace:*",
@@ -27,7 +27,8 @@
     "@acp/reviewer-perplexity": "workspace:*",
     "@acp/worker-queues": "workspace:*",
     "bullmq": "^5.76.5",
-    "ioredis": "^5.4.0"
+    "ioredis": "^5.4.0",
+    "zod": "^4.4.2"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

@@ -12,6 +12,8 @@ export interface GitHubIntegrationConfig {
   baseUrl: string;
   webhookSecret?: string;
   allowUnsignedWebhooks: boolean;
+  /** Where branches are pushed to. */
+  gitBaseUrl: string;
 }
 
 export interface PerplexityIntegrationConfig {
@@ -20,6 +22,16 @@ export interface PerplexityIntegrationConfig {
   model: string;
   baseUrl: string;
   timeoutMs: number;
+}
+
+export interface ReviewerConfig {
+  provider: "perplexity" | "cursor";
+  mode: IntegrationMode;
+  /** The provider's own default when it is missing. */
+  model?: string;
+  timeoutMs: number;
+  /** What to set when no review is possible. */
+  missing: string;
 }
 
 /** The command that tests the target project. Only the operator sets it. */
@@ -34,6 +46,8 @@ export interface LimitsConfig {
   workerCallUsd: number;
   reviewCallUsd: number;
   runTimeMs: number;
+  /** Queued tasks that run at the same time. Parked ones do not count. */
+  queueConcurrency: number;
 }
 
 export interface WorkspaceConfig {
@@ -59,6 +73,7 @@ export interface CursorIntegrationConfig {
 export interface ResolvedIntegrationConfiguration {
   github: GitHubIntegrationConfig;
   perplexity: PerplexityIntegrationConfig;
+  reviewer: ReviewerConfig;
   cursor: CursorIntegrationConfig;
   checks: LocalChecksConfig;
   limits: LimitsConfig;
@@ -115,6 +130,12 @@ export function resolveIntegrationConfiguration(
   const cursorApiKey = env.ACP_CURSOR_API_KEY?.trim();
   const cursorWebhookSecret = env.ACP_CURSOR_WEBHOOK_SECRET?.trim();
 
+  const reviewer_model = env.ACP_REVIEWER_MODEL?.trim() || undefined;
+  const provider = env.ACP_REVIEWER?.trim() || "perplexity";
+  if (provider !== "perplexity" && provider !== "cursor") {
+    throw new Error(`ACP_REVIEWER is "${provider}", but it must be "perplexity" or "cursor".`);
+  }
+
   const hasPatAuth = isTruthy(githubToken);
   const hasAppAuth = isTruthy(appId) && isTruthy(privateKey) && isTruthy(installationId);
   const githubLive = hasPatAuth || hasAppAuth;
@@ -131,15 +152,23 @@ export function resolveIntegrationConfiguration(
       privateKey,
       installationId,
       baseUrl: env.ACP_GITHUB_API_BASE_URL ?? "https://api.github.com",
+      gitBaseUrl: (env.ACP_GITHUB_GIT_URL?.trim() || "https://github.com").replace(/\/$/, ""),
       webhookSecret,
       allowUnsignedWebhooks: isTruthy(webhookSecret) ? false : allowUnsignedWebhooks
     },
     perplexity: {
       mode: isTruthy(perplexityApiKey) ? "live" : "stub",
       apiKey: perplexityApiKey,
-      model: env.ACP_PERPLEXITY_MODEL ?? "sonar",
+      model: (provider === "perplexity" && reviewer_model) || env.ACP_PERPLEXITY_MODEL || "sonar",
       baseUrl: env.ACP_PERPLEXITY_API_BASE_URL ?? "https://api.perplexity.ai",
       timeoutMs: readPositiveInteger(env.ACP_PERPLEXITY_TIMEOUT_MS, 120_000)
+    },
+    reviewer: {
+      provider,
+      mode: isTruthy(provider === "cursor" ? cursorApiKey : perplexityApiKey) ? "live" : "stub",
+      model: reviewer_model,
+      timeoutMs: readPositiveInteger(env.ACP_REVIEWER_TIMEOUT_MS, 600_000),
+      missing: provider === "cursor" ? "ACP_CURSOR_API_KEY" : "ACP_PERPLEXITY_API_KEY"
     },
     checks: {
       command: env.ACP_TEST_COMMAND?.trim() || undefined,
@@ -149,7 +178,8 @@ export function resolveIntegrationConfiguration(
       dailyUsd: readAmount("ACP_DAILY_LIMIT_USD", env.ACP_DAILY_LIMIT_USD, 5),
       workerCallUsd: readAmount("ACP_WORKER_CALL_ESTIMATE_USD", env.ACP_WORKER_CALL_ESTIMATE_USD, 0.5),
       reviewCallUsd: readAmount("ACP_REVIEW_CALL_ESTIMATE_USD", env.ACP_REVIEW_CALL_ESTIMATE_USD, 0.05),
-      runTimeMs: readPositiveInteger(env.ACP_RUN_TIME_LIMIT_MS, 3_600_000)
+      runTimeMs: readPositiveInteger(env.ACP_RUN_TIME_LIMIT_MS, 3_600_000),
+      queueConcurrency: readPositiveInteger(env.ACP_QUEUE_CONCURRENCY, 1)
     },
     workspace: {
       worktreeRoot: env.ACP_WORKTREE_ROOT?.trim() || undefined,

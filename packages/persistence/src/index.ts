@@ -11,5 +11,6 @@ export * from "./task-repository.ts";
 export * from "./webhook-delivery-store.ts";
 export * from "./usage-store.ts";
 export * from "./spend-store.ts";
+export * from "./queue-store.ts";
 export * from "./github-pull-request-index.ts";
 export * from "./evidence-store.ts";

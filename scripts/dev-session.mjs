@@ -159,3 +159,12 @@ export function buildRuntimeEnv(overrides = {}) {
     ...overrides
   };
 }
+
+/** Undefined when the session is over; its record stays behind when the machine or the stack stops. */
+export function sessionBaseUrl(session) {
+  if (!session?.httpHost || !session.httpPort) {
+    return undefined;
+  }
+  const control_plane = session.processes?.["control-plane"];
+  return control_plane && !isProcessAlive(control_plane.pid) ? undefined : `http://${session.httpHost}:${session.httpPort}`;
+}

@@ -75,6 +75,7 @@
 
   function renderNav(active) {
     const links = [
+      { href: "/checkin.html", label: "Check-in" },
       { href: "/stack.html", label: "Stack" },
       { href: "/task-new.html", label: "New Task" },
       { href: "/runs.html", label: "Runs" },

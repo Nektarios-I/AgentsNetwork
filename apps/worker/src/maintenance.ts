@@ -12,6 +12,7 @@ import {
   createRunTaskQueue
 } from "@acp/worker-queues";
 import { resolveWorkerAdapter } from "./adapters/resolve-adapter.ts";
+import { deliver_if_due } from "./integration/deliver-pull-request.ts";
 import { fail_run, stop_worker } from "./integration/run-control.ts";
 import type { WorkspaceBaseline } from "./integration/run-evidence.ts";
 
@@ -135,6 +136,11 @@ export async function sweep_runs(input: SweepInput): Promise<void> {
         // Its worker may still have to be stopped.
         if (!with_jobs.has(id)) {
           await close_workspace(input, projection);
+          const closed = await store.findByRunId(id);
+          const delivery = closed && (await deliver_if_due(store, redis, closed));
+          if (delivery) {
+            logger.info("pull request", { runId: id, status: delivery.status, url: delivery.url, error: delivery.error });
+          }
         }
         continue;
       }

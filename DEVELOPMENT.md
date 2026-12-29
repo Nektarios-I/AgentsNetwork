@@ -26,6 +26,9 @@ node scripts/dev.mjs
 node scripts/dev-cli.mjs task submit --objective "my task"
 node scripts/dev-cli.mjs task submit --review-simulation remediate-once --objective "remediation demo"
 node scripts/dev-cli.mjs run follow <runId>
+# Unattended: queue tasks, then look in once or twice a day (page: /checkin.html of the UI)
+node scripts/dev-cli.mjs queue add --owner <owner> --repo <repo> --objective "Add a total" --accept "npm test" --protect tests
+node scripts/dev-cli.mjs checkin
 
 # Inspect logs
 node scripts/logs.mjs --follow
