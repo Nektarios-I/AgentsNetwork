@@ -18,6 +18,10 @@ export interface RunTaskJobData {
   task: Task;
 }
 
+export interface CancelRunJobData {
+  runId: string;
+}
+
 export interface ReviewTaskJobData {
   runId: string;
   evidenceBundleId: string;
@@ -43,7 +47,11 @@ export interface AdapterPollJobData {
   pollAttempt: number;
 }
 
+/** BullMQ takes any other object for settings and then connects to the default Redis of this machine. */
 function asConnection(connection: RedisClient): ConnectionOptions {
+  if (typeof (connection as { duplicate?: unknown }).duplicate !== "function") {
+    throw new Error("A queue needs a real Redis connection.");
+  }
   return connection as unknown as ConnectionOptions;
 }
 
@@ -67,8 +75,14 @@ export function createAdapterPollQueue(connection: RedisClient): Queue<AdapterPo
   return new Queue<AdapterPollJobData>("adapter-poll", { connection: asConnection(connection) });
 }
 
+/** Asks the worker process to stop the provider's work for a cancelled run. */
+export function createCancelRunQueue(connection: RedisClient): Queue<CancelRunJobData> {
+  return new Queue<CancelRunJobData>("cancel-run", { connection: asConnection(connection) });
+}
+
 export const runTaskQueueName = "run-task";
 export const reviewTaskQueueName = "review-task";
 export const syncEventsQueueName = "sync-events";
 export const remediationQueueName = "remediation";
 export const adapterPollQueueName = "adapter-poll";
+export const cancelRunQueueName = "cancel-run";

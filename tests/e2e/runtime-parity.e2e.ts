@@ -25,7 +25,8 @@ describe("real control-plane and worker", () => {
   let stack: Awaited<ReturnType<typeof startE2eStack>>;
 
   beforeAll(async () => {
-    stack = await startE2eStack({ httpPort: 3229 });
+    // autonomy-m6 uses 3209 to 3229 at the same time.
+    stack = await startE2eStack({ httpPort: 3239 });
   }, 90_000);
 
   afterAll(async () => {

@@ -59,7 +59,7 @@ While it runs independently:
 
 When Attention shows an item:
 
-- **Approval:** choose decide → usually `approve` / `approve_with_constraints` / `request_changes` / `reject`
+- **Approval:** choose decide → usually `approve` / `request_changes` / `reject`
 - **Human request:** answer / complete_manual / defer / reject  
   Never paste secrets into UI fields — use `secret_ref` + attestation only.
 

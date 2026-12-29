@@ -45,9 +45,12 @@ export async function processSyncEventsTask(
 
   if (source === "cursor") {
     const webhook = payload as unknown as NormalizedCursorWebhookEvent;
-    const { projection: updated, shouldResumeRunTask } = applyCursorWebhookToProjection(projection, webhook);
-
-    await runProjectionStore.save(updated);
+    let shouldResumeRunTask = false;
+    await runProjectionStore.update(runId, (current) => {
+      const applied = applyCursorWebhookToProjection(current, webhook);
+      shouldResumeRunTask = applied.shouldResumeRunTask;
+      return applied.projection;
+    });
 
     if (webhook.adapterRunId) {
       await adapterRunRecordStore.patch(webhook.adapterRunId, {
@@ -67,8 +70,7 @@ export async function processSyncEventsTask(
           runId,
           taskId: projection.run.taskId,
           task: job.data.task
-        } satisfies RunTaskJobData,
-        { jobId: `run-task-${runId}-after-cursor-webhook` }
+        } satisfies RunTaskJobData
       );
     } else if (shouldResumeRunTask) {
       log.warn("cursor webhook terminal but task snapshot missing; cannot resume run-task", { runId });
@@ -87,15 +89,11 @@ export async function processSyncEventsTask(
     return { runId, source, status: "ignored_unknown_source", eventType };
   }
 
-  const { projection: applied } = applyGitHubWebhookToProjection({
-    projection,
-    eventType,
-    action,
-    payload
-  });
-
-  const updated = { ...projection, ...applied };
-  await runProjectionStore.save(updated);
+  const updated =
+    (await runProjectionStore.update(runId, (current) => ({
+      ...current,
+      ...applyGitHubWebhookToProjection({ projection: current, eventType, action, payload }).projection
+    }))) ?? projection;
 
   const pullRequestNumber = (updated.run.metadata as { githubPullRequest?: { number?: number } }).githubPullRequest?.number;
   if (pullRequestNumber && projection.adapterRunId) {

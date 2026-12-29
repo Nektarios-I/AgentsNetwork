@@ -3,10 +3,13 @@ import type {
   ApprovalRecord,
   EvidenceBundle,
   HumanRequest,
+  HumanRequestOption,
+  HumanRequestTopic,
   ReviewDecision,
   RiskTier,
   Task
 } from "@acp/contracts";
+import { compute_question_fingerprint } from "./human-answers.ts";
 
 export function compute_evidence_hash(evidence_bundle: EvidenceBundle): string {
   const material = JSON.stringify({
@@ -54,7 +57,7 @@ export function build_approval_record(input: {
     reviewer_rationale: input.review_decision.summary,
     requested_human_action:
       input.reason ??
-      "Review the evidence and approve, reject, approve with constraints, or request changes.",
+      "Review the evidence and approve, reject, or request changes.",
     status: "pending",
     created_at: now,
     expires_at: input.expires_at,
@@ -69,6 +72,28 @@ export function build_approval_record(input: {
   };
 }
 
+const CANCEL_OPTION: HumanRequestOption = { id: "cancel", label: "Cancel the run", effect: "cancel" };
+
+function build_options(topic: HumanRequestTopic, recommended_actions: string[]): HumanRequestOption[] {
+  if (topic === "duplicate") {
+    return [{ id: "continue", label: "Run it anyway", effect: "continue" }, CANCEL_OPTION];
+  }
+  if (topic === "budget") {
+    return [{ id: "continue", label: "Allow the same budget again and go on", effect: "continue" }, CANCEL_OPTION];
+  }
+
+  return [
+    ...recommended_actions.map((action, index): HumanRequestOption => ({
+      id: `opt-${index + 1}`,
+      label: action,
+      effect: "revise"
+    })),
+    { id: "revise", label: "Send my answer to the worker and try again", effect: "revise" },
+    { id: "continue", label: "Test and review again without new work", effect: "continue" },
+    CANCEL_OPTION
+  ];
+}
+
 export function build_human_request(input: {
   task: Task;
   run_id: string;
@@ -76,21 +101,13 @@ export function build_human_request(input: {
   review_decision: ReviewDecision;
   reason?: string;
   kind?: "clarification" | "manual_action";
+  topic?: HumanRequestTopic;
   correlation_id?: string;
   deadline?: string;
 }): HumanRequest {
   const now = new Date().toISOString();
   const kind = input.kind ?? "clarification";
-  const options =
-    input.review_decision.recommendedActions.length > 0
-      ? input.review_decision.recommendedActions.map((action, index) => ({
-          id: `opt-${index + 1}`,
-          label: action
-        }))
-      : [
-          { id: "continue", label: "Continue with recommended remediation" },
-          { id: "cancel", label: "Cancel the run" }
-        ];
+  const topic = input.topic ?? "review";
 
   return {
     id: `human-${input.run_id}-${Date.now()}`,
@@ -98,6 +115,8 @@ export function build_human_request(input: {
     run_id: input.run_id,
     correlation_id: input.correlation_id,
     kind,
+    topic,
+    fingerprint: compute_question_fingerprint(topic, input.reason, input.review_decision.summary),
     risk_tier: input.risk_tier,
     question:
       kind === "clarification"
@@ -114,13 +133,13 @@ export function build_human_request(input: {
     ]
       .filter(Boolean)
       .join(" | "),
-    options,
+    options: build_options(topic, input.review_decision.recommendedActions),
     recommendation: input.review_decision.recommendedActions[0],
     consequences: "The run remains paused until you answer, defer, reject, or complete the manual action.",
     required_input_format:
       kind === "manual_action"
         ? "Provide completion_attestation and optional secret_ref. Do not send secret values."
-        : "Select an option id and/or provide answer_text.",
+        : "Select an option id and/or provide answer_text. Text alone is sent to the worker as a new instruction.",
     deadline: input.deadline,
     status: "open",
     created_at: now

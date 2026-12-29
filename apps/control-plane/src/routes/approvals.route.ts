@@ -2,9 +2,12 @@ import type { FastifyInstance } from "fastify";
 import {
   ApprovalDecideRequestSchema,
   type ApprovalRecord,
-  type Event
+  type Event,
+  type HumanAnswer
 } from "@acp/contracts";
-import { createRemediationQueue } from "@acp/worker-queues";
+import { cancel_run } from "../lib/cancel-run.ts";
+import { apply_human_answer, queue_after_answer } from "../lib/human-answer.ts";
+import type { RunProjection } from "@acp/persistence";
 import type { DependencyContainer } from "../server/dependency-container.ts";
 import { expire_approval_if_needed } from "./wait-expiry.ts";
 
@@ -64,9 +67,14 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
 
   app.post<{ Params: { approvalId: string } }>("/approvals/:approvalId/decide", async (request, reply) => {
     const body = ApprovalDecideRequestSchema.parse(request.body);
-    if (body.decision === "approve_with_constraints" && !body.constraints) {
+    if (body.decision === "approve_with_constraints" || body.constraints) {
+      // An approval completes the run, so nothing would run under a constraint.
       reply.code(400);
-      return { message: "constraints are required for approve_with_constraints." };
+      return {
+        message:
+          "Constraints cannot be enforced: an approval completes the run and nothing runs afterwards. " +
+          "Use approve, or request_changes with a comment that says what to limit."
+      };
     }
 
     const loaded = await dependencies.approvalStore.findById(request.params.approvalId);
@@ -142,15 +150,8 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
     }
 
     const now = new Date().toISOString();
-    record.status = "decided";
-    record.decision = body.decision;
-    record.constraints = body.constraints;
-    record.human_comment = body.comment;
-    record.decided_by = body.decided_by;
-    record.decided_at = now;
-    append_audit(record, body.decided_by, "decided", { decision: body.decision });
-    await dependencies.approvalStore.save(record);
-
+    const still_waiting = (current: RunProjection): boolean =>
+      current.run.state === "awaiting_approval" && current.run.waiting?.ref_id === record.id;
     const decided_event: Event = {
       id: `event-${record.run_id}-approval-decided-${Date.now()}`,
       runId: record.run_id,
@@ -164,107 +165,99 @@ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: Depe
         decided_by: body.decided_by
       }
     };
-
-    let next_state: typeof projection.run.state;
-    let next_action: typeof projection.nextAction;
-    let worker_summary: string;
-
-    if (body.decision === "approve" || body.decision === "approve_with_constraints") {
-      next_state = "approved";
-      next_action = "complete";
-      worker_summary = `Human ${body.decision} on ${record.id}`;
-    } else if (body.decision === "request_changes") {
-      next_state = "remediation_requested";
-      next_action = "remediate";
-      worker_summary = `Human requested changes via ${record.id}`;
-    } else {
-      next_state = "cancelled";
-      next_action = "cancel";
-      worker_summary = `Human ${body.decision} on ${record.id}`;
-    }
-
-    const updated_run = {
-      ...projection.run,
-      state: next_state,
-      waiting: undefined,
-      actor: "human",
-      phase: body.decision === "request_changes" ? "remediation" : "approval_decided",
-      updatedAt: now,
-      metadata: {
-        ...projection.run.metadata,
-        approval_decision: {
-          approval_id: record.id,
-          decision: body.decision,
-          constraints: body.constraints,
-          decided_by: body.decided_by,
-          decided_at: now
-        },
-        approval_constraints: body.constraints
+    const metadata = {
+      approval_decision: {
+        approval_id: record.id,
+        decision: body.decision,
+        decided_by: body.decided_by,
+        decided_at: now
       }
     };
+    const answer: HumanAnswer = {
+      request_id: record.id,
+      question: "Is the change good as it is?",
+      answer: body.comment ?? "No. Improve the change and check it against the objective again.",
+      effect: "revise",
+      attempt: projection.run.currentAttempt,
+      answered_at: now
+    };
 
-    await dependencies.runProjectionStore.save({
-      ...projection,
-      run: updated_run,
-      nextAction: next_action,
-      workerSummary: worker_summary,
-      events: [...projection.events, decided_event],
-      updatedAt: now
-    });
+    if (body.decision === "request_changes" && !projection.task) {
+      reply.code(409);
+      return { message: "Cannot remediate without persisted task snapshot." };
+    }
 
-    if (body.decision === "approve" || body.decision === "approve_with_constraints") {
-      const completed_at = new Date().toISOString();
-      const completed_event: Event = {
-        id: `event-${record.run_id}-completed-${Date.now()}`,
-        runId: record.run_id,
-        taskId: record.task_id,
-        type: "run_completed",
-        occurredAt: completed_at,
-        source: "control-plane",
-        payload: { via: "approval", approval_id: record.id }
-      };
-      await dependencies.runProjectionStore.save({
-        ...projection,
-        run: {
-          ...updated_run,
-          state: "completed",
-          phase: "completed",
-          actor: "control-plane",
-          updatedAt: completed_at
-        },
-        nextAction: "complete",
-        workerSummary: worker_summary,
-        events: [...projection.events, decided_event, completed_event],
-        updatedAt: completed_at
+    // One atomic change, so a second decision or a cancellation at the same moment loses.
+    let saved: RunProjection | undefined;
+    if (body.decision === "approve") {
+      saved = await dependencies.runProjectionStore.update(record.run_id, (current) =>
+        still_waiting(current)
+          ? {
+              ...current,
+              run: {
+                ...current.run,
+                state: "completed",
+                waiting: undefined,
+                phase: "completed",
+                actor: "human",
+                updatedAt: now,
+                metadata: { ...current.run.metadata, ...metadata }
+              },
+              nextAction: "complete",
+              workerSummary: `Human approve on ${record.id}`,
+              events: [
+                ...current.events,
+                decided_event,
+                {
+                  ...decided_event,
+                  id: `event-${record.run_id}-completed-${Date.now()}`,
+                  type: "run_completed",
+                  payload: { via: "approval", approval_id: record.id }
+                }
+              ],
+              updatedAt: now
+            }
+          : undefined
+      );
+    } else if (body.decision === "request_changes") {
+      saved = await dependencies.runProjectionStore.update(record.run_id, (current) => {
+        if (!still_waiting(current)) {
+          return undefined;
+        }
+        const next = apply_human_answer(current, answer, now);
+        return {
+          ...next,
+          run: { ...next.run, metadata: { ...next.run.metadata, ...metadata } },
+          workerSummary: `Human requested changes via ${record.id}`,
+          events: [...current.events, decided_event]
+        };
+      });
+    } else {
+      saved = await cancel_run(dependencies, record.run_id, {
+        summary: `Human ${body.decision} on ${record.id}`,
+        payload: { via: "approval", approval_id: record.id },
+        events: [decided_event],
+        still_valid: still_waiting
       });
     }
+
+    if (!saved) {
+      reply.code(409);
+      return { message: "The run no longer waits for this approval." };
+    }
+
+    record.status = "decided";
+    record.decision = body.decision;
+    record.human_comment = body.comment;
+    record.decided_by = body.decided_by;
+    record.decided_at = now;
+    append_audit(record, body.decided_by, "decided", { decision: body.decision });
+    await dependencies.approvalStore.save(record);
 
     if (body.decision === "request_changes") {
-      const task = projection.task;
-      if (!task) {
-        reply.code(409);
-        return { message: "Cannot remediate without persisted task snapshot." };
-      }
-      const remediationQueue = createRemediationQueue(dependencies.redis);
-      await remediationQueue.add("remediation", {
-        runId: record.run_id,
-        taskId: record.task_id,
-        task,
-        adapterRunId: projection.adapterRunId,
-        instructions: body.comment
-          ? `Human requested changes: ${body.comment}`
-          : "Human requested changes after approval review.",
-        attempt: projection.run.currentAttempt
-      });
+      await queue_after_answer(dependencies, saved, answer);
     }
 
-    return {
-      approval: record,
-      run_id: record.run_id,
-      state:
-        body.decision === "approve" || body.decision === "approve_with_constraints"
-          ? "completed"
-          : next_state
-    };
+    return { approval: record, run_id: record.run_id, state: saved.run.state };
   });
 }

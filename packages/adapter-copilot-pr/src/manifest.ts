@@ -9,7 +9,6 @@ export const copilotPrManifest: AdapterManifest = {
   capabilities: [
     "can_create_pr",
     "can_accept_followup_instructions",
-    "can_cancel_run",
     "requires_network",
     "requires_github"
   ],

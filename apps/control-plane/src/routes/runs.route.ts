@@ -1,7 +1,30 @@
 import type { FastifyInstance } from "fastify";
-import type { Event } from "@acp/contracts";
+import type { RunProjection } from "@acp/persistence";
 import { createRunTaskQueue } from "@acp/worker-queues";
+import { cancel_run } from "../lib/cancel-run.ts";
 import type { DependencyContainer } from "../server/dependency-container.ts";
+
+/** Submitted work is used again, finished or not. Only work that did not succeed is submitted anew. */
+function has_usable_work({ adapterRunId, run }: RunProjection): boolean {
+  const status = run.metadata.adapterStatusResult as { state?: string } | undefined;
+  return Boolean(adapterRunId) && status?.state !== "failed" && status?.state !== "cancelled";
+}
+
+/** Asks the worker for its state again from the start, unless it already reported a result. */
+function with_new_polling(projection: RunProjection): RunProjection {
+  const { adapterPoll, ...metadata } = projection.run.metadata;
+  return (adapterPoll as { completedAt?: string } | undefined)?.completedAt
+    ? projection
+    : { ...projection, run: { ...projection.run, metadata } };
+}
+
+/** The next job submits the task anew. The workspace baseline stays, so the diff still shows everything. */
+function without_submission(projection: RunProjection): RunProjection {
+  const { submission_started_at, adapterPoll, adapterStatusResult, adapterSubmissionResult, ...metadata } =
+    projection.run.metadata;
+  void [submission_started_at, adapterPoll, adapterStatusResult, adapterSubmissionResult];
+  return { ...projection, adapterRunId: "", run: { ...projection.run, metadata } };
+}
 
 export function registerRunsRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
   app.get<{ Querystring: { limit?: string } }>("/runs", async (request) => {
@@ -32,6 +55,8 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
           projection.collaboration_summary?.current_reason ??
           (projection.run.metadata?.cycle_reason as string | undefined),
         waiting: projection.run.waiting,
+        human_answers: projection.human_answers ?? [],
+        cancellation: projection.cancellation,
         active_policy: projection.active_policy,
         next_action: projection.nextAction,
         worker_summary: projection.workerSummary,
@@ -73,59 +98,20 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
   });
 
   app.post<{ Params: { runId: string } }>("/runs/:runId/cancel", async (request, reply) => {
-    const projection = await dependencies.runProjectionStore.findByRunId(request.params.runId);
-    if (!projection) {
-      reply.code(404);
-      return { message: "Run not found." };
+    const { runId } = request.params;
+    const cancelled = await cancel_run(dependencies, runId, { summary: "Cancelled by operator." });
+    if (cancelled) {
+      return { runId, state: "cancelled", cancellation: cancelled.cancellation };
     }
 
-    const terminal = new Set(["completed", "failed", "cancelled", "escalated"]);
-    if (terminal.has(projection.run.state)) {
-      reply.code(409);
-      return { message: `Run is already terminal (${projection.run.state}).` };
-    }
-
-    const now = new Date().toISOString();
-    const event: Event = {
-      id: `event-${projection.run.id}-cancel-${Date.now()}`,
-      runId: projection.run.id,
-      taskId: projection.run.taskId,
-      type: "run_cancel_requested",
-      occurredAt: now,
-      source: "control-plane",
-      payload: {}
-    };
-    const cancelled_event: Event = {
-      id: `event-${projection.run.id}-cancelled-${Date.now()}`,
-      runId: projection.run.id,
-      taskId: projection.run.taskId,
-      type: "run_cancelled",
-      occurredAt: now,
-      source: "control-plane",
-      payload: {}
-    };
-
-    await dependencies.runProjectionStore.save({
-      ...projection,
-      run: {
-        ...projection.run,
-        state: "cancelled",
-        waiting: undefined,
-        phase: "cancelled",
-        actor: "human",
-        updatedAt: now
-      },
-      nextAction: "cancel",
-      workerSummary: "Cancelled by operator.",
-      events: [...projection.events, event, cancelled_event],
-      updatedAt: now
-    });
-
-    return { runId: projection.run.id, state: "cancelled" };
+    const projection = await dependencies.runProjectionStore.findByRunId(runId);
+    reply.code(projection ? 409 : 404);
+    return { message: projection ? `Run is already terminal (${projection.run.state}).` : "Run not found." };
   });
 
   app.post<{ Params: { runId: string } }>("/runs/:runId/resume", async (request, reply) => {
-    const projection = await dependencies.runProjectionStore.findByRunId(request.params.runId);
+    const { runId } = request.params;
+    const projection = await dependencies.runProjectionStore.findByRunId(runId);
     if (!projection) {
       reply.code(404);
       return { message: "Run not found." };
@@ -138,54 +124,48 @@ export function registerRunsRoutes(app: FastifyInstance, dependencies: Dependenc
       };
     }
 
-    if (!projection.task) {
+    const task = projection.task;
+    if (!task) {
       reply.code(409);
       return { message: "Cannot resume without persisted task snapshot." };
     }
 
-    const resumable = new Set(["queued", "awaiting_approval", "awaiting_human", "running", "remediation_requested"]);
-    if (!resumable.has(projection.run.state) && projection.run.state !== "failed") {
-      // allow explicit resume only from non-terminal cleared waits or queued
-      if (projection.run.state !== "queued") {
-        reply.code(409);
-        return { message: `Run state ${projection.run.state} is not resumable.` };
+    const now = new Date().toISOString();
+    const resumed = await dependencies.runProjectionStore.update(runId, (current) => {
+      if (current.run.state !== "failed" && current.run.state !== "queued") {
+        return undefined;
       }
+
+      const next: RunProjection = {
+        ...current,
+        run: { ...current.run, state: "queued", phase: "resumed", actor: "control-plane", updatedAt: now },
+        nextAction: "retry",
+        workerSummary: "Manually resumed by operator.",
+        events: [
+          ...current.events,
+          {
+            id: `event-${runId}-resumed-${Date.now()}`,
+            runId,
+            taskId: current.run.taskId,
+            type: "run_resumed",
+            occurredAt: now,
+            source: "control-plane",
+            payload: { via: "manual_resume" }
+          }
+        ],
+        updatedAt: now
+      };
+      return has_usable_work(current) ? with_new_polling(next) : without_submission(next);
+    });
+
+    if (!resumed) {
+      reply.code(409);
+      return { message: `Run state ${projection.run.state} is not resumable.` };
     }
 
-    const now = new Date().toISOString();
-    const event: Event = {
-      id: `event-${projection.run.id}-resumed-${Date.now()}`,
-      runId: projection.run.id,
-      taskId: projection.run.taskId,
-      type: "run_resumed",
-      occurredAt: now,
-      source: "control-plane",
-      payload: { via: "manual_resume" }
-    };
+    await createRunTaskQueue(dependencies.redis).add("run-task", { taskId: task.id, runId, task });
 
-    await dependencies.runProjectionStore.save({
-      ...projection,
-      run: {
-        ...projection.run,
-        state: "queued",
-        phase: "resumed",
-        actor: "control-plane",
-        updatedAt: now
-      },
-      nextAction: "retry",
-      workerSummary: "Manually resumed by operator.",
-      events: [...projection.events, event],
-      updatedAt: now
-    });
-
-    const queue = createRunTaskQueue(dependencies.redis);
-    await queue.add("run-task", {
-      taskId: projection.run.taskId,
-      runId: projection.run.id,
-      task: projection.task
-    });
-
-    return { runId: projection.run.id, state: "queued", resumed: true };
+    return { runId, state: "queued", resumed: true };
   });
 
   app.get<{ Params: { runId: string } }>("/runs/:runId/usage", async (request, reply) => {

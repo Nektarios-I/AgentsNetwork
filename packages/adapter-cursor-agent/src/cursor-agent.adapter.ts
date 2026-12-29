@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterFollowupContext, AgentAdapter, AdapterHealthResult, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
+import type { AdapterCancelResult, AdapterFollowupContext, AgentAdapter, AdapterHealthResult, AdapterSubmissionResult, AdapterStatusResult } from "@acp/adapter-sdk";
 import type { ExecutionContext } from "@acp/contracts";
 import type { CursorAgentAdapterOptions, CursorRunRecord } from "./adapter-options.ts";
-import { getCursorRunStatus, launchCursorAgentRun, sendCursorAgentFollowup } from "./cursor-sdk-client.ts";
+import { cancelCursorRun, getCursorRunStatus, launchCursorAgentRun, sendCursorAgentFollowup } from "./cursor-sdk-client.ts";
 import { cursorAgentManifest } from "./manifest.ts";
 import { buildCursorAgentPrompt } from "./prompt-builder.ts";
 
@@ -221,9 +221,6 @@ export class CursorAgentAdapter implements AgentAdapter {
 
       record.cursorRunId = followup.runId;
       record.state = followup.status;
-      if (followup.pullRequestUrl) {
-        record.pullRequestUrl = followup.pullRequestUrl;
-      }
       record.lastFollowupAt = new Date().toISOString();
       record.lastFollowupMode = "live";
       record.lastFollowupPreview = body.slice(0, 200);
@@ -237,8 +234,29 @@ export class CursorAgentAdapter implements AgentAdapter {
     await this.persistRecord(record);
   }
 
-  async cancel(_adapterRunId: string): Promise<void> {
-    return;
+  async cancel(adapterRunId: string): Promise<AdapterCancelResult> {
+    if (this.options.mode === "stub") {
+      return { stopped: true, message: "Stub mode: nothing was running." };
+    }
+
+    const record = await this.loadRecord(adapterRunId);
+    if (!this.options.apiKey || !record?.cursorAgentId || !record.cursorRunId || !record.runtime) {
+      return { stopped: false, message: "The Cursor run is not known to ACP, so it could not be stopped." };
+    }
+
+    try {
+      await cancelCursorRun({
+        apiKey: this.options.apiKey,
+        agentId: record.cursorAgentId,
+        runId: record.cursorRunId,
+        runtime: record.runtime,
+        cwd: record.workspaceRoot
+      });
+      return { stopped: true, message: `Cursor run ${record.cursorRunId} was stopped.` };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { stopped: false, message: `Cursor could not stop run ${record.cursorRunId}: ${reason}` };
+    }
   }
 
   normalizeEvent(event: unknown): Record<string, unknown> {

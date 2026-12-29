@@ -105,7 +105,8 @@ async function collectChange(
   baseline: WorkspaceBaseline | undefined,
   integration: ResolvedIntegrationConfiguration,
   task: Task,
-  attempt: number
+  attempt: number,
+  signal?: AbortSignal
 ): Promise<CollectedChange> {
   if (workspace.collection === "simulated") {
     return simulateChange(task, attempt);
@@ -126,7 +127,8 @@ async function collectChange(
         await runCheckCommand({
           command: integration.checks.command,
           cwd: baseline.root,
-          timeout_ms: integration.checks.timeoutMs
+          timeout_ms: integration.checks.timeoutMs,
+          signal
         })
       ]
     : [];
@@ -150,6 +152,8 @@ export async function collectRunEvidence(input: {
   submission: AdapterSubmissionResult;
   status: AdapterStatusResult;
   references: string[];
+  /** Stops the tests. */
+  signal?: AbortSignal;
 }): Promise<EvidenceBundle> {
   const { run, task, status } = input;
 
@@ -164,6 +168,6 @@ export async function collectRunEvidence(input: {
     statusResult: { ...status, summary: status.summary ? redactSecrets(status.summary) : undefined },
     adapterReferences: input.references,
     workerState: toWorkerState(status.state),
-    change: await collectChange(input.workspace, input.baseline, input.integration, task, run.currentAttempt)
+    change: await collectChange(input.workspace, input.baseline, input.integration, task, run.currentAttempt, input.signal)
   });
 }

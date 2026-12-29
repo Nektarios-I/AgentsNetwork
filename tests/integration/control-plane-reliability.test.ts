@@ -1,8 +1,23 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { ApprovalRecord, HumanRequest, Run, Task } from "@acp/contracts";
 import { createApp } from "../../apps/control-plane/src/app.ts";
 import { createDependencyContainer, type DependencyContainer } from "../../apps/control-plane/src/server/dependency-container.ts";
+
+const jobs = vi.hoisted(() => [] as Array<{ queue: string; run_id: string }>);
+
+// A queue needs a real Redis, which these tests must not use.
+vi.mock("../../packages/worker-queues/src/index.ts", async (original) => {
+  const recording = (queue: string) => () => ({
+    add: async (_name: string, data: { runId: string }) => jobs.push({ queue, run_id: data.runId })
+  });
+  return {
+    ...(await original<object>()),
+    createRunTaskQueue: recording("run-task"),
+    createRemediationQueue: recording("remediation"),
+    createCancelRunQueue: recording("cancel-run")
+  };
+});
 
 class MemoryRedis {
   private readonly values = new Map<string, string>();
@@ -83,6 +98,7 @@ describe("control-plane reliability hardening", () => {
   let deps: DependencyContainer;
 
   beforeEach(async () => {
+    jobs.length = 0;
     deps = createDependencyContainer(new MemoryRedis() as never);
     app = createApp(deps);
     await app.ready();
@@ -216,6 +232,7 @@ describe("control-plane reliability hardening", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json().state).toBe("cancelled");
+    expect(jobs).toEqual([{ queue: "cancel-run", run_id: "run-1" }]);
   });
 
   it("blocks manual resume while the run is still waiting", async () => {
@@ -330,6 +347,7 @@ describe("control-plane reliability hardening", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json().state).toBe("cancelled");
+    expect(jobs).toEqual([{ queue: "cancel-run", run_id: "run-1" }]);
   });
 
   it("blocks manual resume when task snapshot is missing", async () => {
@@ -377,6 +395,7 @@ describe("control-plane reliability hardening", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json().state).toBe("cancelled");
+    expect(jobs).toEqual([{ queue: "cancel-run", run_id: "run-1" }]);
   });
 
   it("allows cancel while waiting_for_external_event", async () => {
@@ -401,6 +420,7 @@ describe("control-plane reliability hardening", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json().state).toBe("cancelled");
+    expect(jobs).toEqual([{ queue: "cancel-run", run_id: "run-1" }]);
   });
 
   it("invalidates approval on evidence hash mismatch and blocks resume", async () => {

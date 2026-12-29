@@ -1,5 +1,6 @@
 import type {
   AgentAdapter,
+  AdapterCancelResult,
   AdapterHealthResult,
   AdapterStatusResult,
   AdapterSubmissionResult
@@ -46,8 +47,8 @@ export class FakeAdapter implements AgentAdapter {
     return;
   }
 
-  async cancel(_adapterRunId: string): Promise<void> {
-    return;
+  async cancel(_adapterRunId: string): Promise<AdapterCancelResult> {
+    return { stopped: true, message: "The fake worker was stopped." };
   }
 
   normalizeEvent(event: unknown): Record<string, unknown> {

@@ -1,6 +1,6 @@
 import type { Job } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
-import type { Event } from "@acp/contracts";
+import type { Event, Run, RunState } from "@acp/contracts";
 import type { AdapterPollJobData, RunTaskJobData } from "@acp/worker-queues";
 import { createAdapterPollQueue, createRunTaskQueue } from "@acp/worker-queues";
 import type { AdapterRunRecordStore, RunProjectionStore } from "@acp/persistence";
@@ -9,6 +9,10 @@ import { createConsoleLogger, getProcessMetrics, ACP_METRICS } from "@acp/observ
 import { resolveIntegrationConfiguration } from "@acp/config-loader";
 import { resolveWorkerAdapter } from "../adapters/resolve-adapter.ts";
 import { isTerminalAdapterStatus } from "../integration/async-adapter.ts";
+import { RunEndedError, advance_run } from "../integration/run-control.ts";
+
+/** In every other state the run does not wait for its worker, so a late poll must not touch it. */
+const POLLED_STATES: ReadonlySet<RunState> = new Set(["waiting_for_external_event", "running", "collecting_evidence"]);
 
 function resolvePollDelayMs(attempt: number): number {
   const base = Number.parseInt(process.env.ACP_ADAPTER_POLL_INTERVAL_MS ?? "5000", 10);
@@ -21,6 +25,23 @@ function resolveMaxPollAttempts(): number {
 }
 
 export async function processAdapterPoll(
+  job: Job<AdapterPollJobData>,
+  runProjectionStore: RunProjectionStore,
+  adapterRunRecordStore: AdapterRunRecordStore,
+  redis: RedisClient,
+  logger?: StructuredLogger
+): Promise<{ runId: string; status: string }> {
+  try {
+    return await pollAdapter(job, runProjectionStore, adapterRunRecordStore, redis, logger);
+  } catch (error) {
+    if (error instanceof RunEndedError) {
+      return { runId: job.data.runId, status: "run_ended" };
+    }
+    throw error;
+  }
+}
+
+async function pollAdapter(
   job: Job<AdapterPollJobData>,
   runProjectionStore: RunProjectionStore,
   adapterRunRecordStore: AdapterRunRecordStore,
@@ -48,6 +69,12 @@ export async function processAdapterPoll(
   if (completedAt) {
     log.info("adapter poll skipped; completion already recorded", { adapterRunId, completedAt });
     return { runId, status: "adapter_poll_already_completed" };
+  }
+
+  const last_poll = (projection.run.metadata.adapterPoll as { pollAttempt?: number } | undefined)?.pollAttempt ?? 0;
+  if (!POLLED_STATES.has(projection.run.state) || projection.adapterRunId !== adapterRunId || last_poll >= pollAttempt) {
+    log.info("adapter poll skipped; the run has moved on", { state: projection.run.state, last_poll, pollAttempt });
+    return { runId, status: "adapter_poll_obsolete" };
   }
 
   const { adapter } = await resolveWorkerAdapter(adapterId, integration, { adapterRunRecordStore });
@@ -81,12 +108,12 @@ export async function processAdapterPoll(
 
   if (isTerminalAdapterStatus(status.state)) {
     const succeeded = status.state === "completed";
-    const updatedRun = {
-      ...projection.run,
-      state: succeeded ? ("collecting_evidence" as const) : ("failed" as const),
+    const reportedRun = (run: Run): Run => ({
+      ...run,
+      state: succeeded ? "collecting_evidence" : "failed",
       updatedAt: occurredAt,
       metadata: {
-        ...projection.run.metadata,
+        ...run.metadata,
         adapterStatusResult: status,
         adapterPoll: {
           pollAttempt,
@@ -94,14 +121,13 @@ export async function processAdapterPoll(
           terminalState: status.state
         }
       }
-    };
+    });
 
-    await runProjectionStore.save({
-      ...projection,
-      run: updatedRun,
-      adapterRunId,
+    await advance_run(runProjectionStore, runId, (current) => ({
+      ...current,
+      run: reportedRun(current.run),
       events: [
-        ...projection.events,
+        ...current.events,
         pollEvent,
         ...(succeeded
           ? []
@@ -119,7 +145,7 @@ export async function processAdapterPoll(
         ? `Adapter ${adapterId} finished; collecting evidence.`
         : `Worker ${adapterId} did not succeed: ${status.summary ?? status.state}`,
       updatedAt: occurredAt
-    });
+    }));
 
     getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollCompleted);
     if (!succeeded) {
@@ -129,11 +155,8 @@ export async function processAdapterPoll(
     }
 
     const runTaskQueue = createRunTaskQueue(redis);
-    await runTaskQueue.add(
-      "run-task",
-      { runId, taskId, task } satisfies RunTaskJobData,
-      { jobId: `run-task-${runId}-a${attempt}-after-poll-${pollAttempt}` }
-    );
+    // The run's state, not a job id, makes sure that it continues once.
+    await runTaskQueue.add("run-task", { runId, taskId, task } satisfies RunTaskJobData);
 
     log.info("adapter poll completed; run-task re-queued", { adapterState: status.state });
     return { runId, status: "adapter_poll_completed" };
@@ -157,14 +180,14 @@ export async function processAdapterPoll(
       }
     };
 
-    await runProjectionStore.save({
-      ...projection,
+    await advance_run(runProjectionStore, runId, (current) => ({
+      ...current,
       run: {
-        ...projection.run,
+        ...current.run,
         state: "failed",
         updatedAt: timeoutAt,
         metadata: {
-          ...projection.run.metadata,
+          ...current.run.metadata,
           adapterPoll: {
             pollAttempt,
             timedOutAt: timeoutAt,
@@ -172,25 +195,25 @@ export async function processAdapterPoll(
           }
         }
       },
-      events: [...projection.events, pollEvent, timeoutEvent],
+      events: [...current.events, pollEvent, timeoutEvent],
       nextAction: "escalate",
       workerSummary: `Adapter ${adapterId} poll timed out after ${maxAttempts} attempts.`,
       updatedAt: timeoutAt
-    });
+    }));
 
     log.warn("adapter poll timed out", { pollAttempt, maxAttempts });
     getProcessMetrics().incrementCounter(ACP_METRICS.adapterPollTimedOut);
     return { runId, status: "adapter_poll_timed_out" };
   }
 
-  await runProjectionStore.save({
-    ...projection,
+  await advance_run(runProjectionStore, runId, (current) => ({
+    ...current,
     run: {
-      ...projection.run,
+      ...current.run,
       state: "waiting_for_external_event",
       updatedAt: occurredAt,
       metadata: {
-        ...projection.run.metadata,
+        ...current.run.metadata,
         adapterStatusResult: status,
         adapterPoll: {
           pollAttempt,
@@ -199,11 +222,11 @@ export async function processAdapterPoll(
         }
       }
     },
-    events: [...projection.events, pollEvent],
+    events: [...current.events, pollEvent],
     nextAction: "retry",
     workerSummary: `Polling adapter ${adapterId} (${status.state}).`,
     updatedAt: occurredAt
-  });
+  }));
 
   const adapterPollQueue = createAdapterPollQueue(redis);
   const nextAttempt = pollAttempt + 1;
@@ -218,7 +241,6 @@ export async function processAdapterPoll(
       pollAttempt: nextAttempt
     },
     {
-      jobId: `adapter-poll-${runId}-a${attempt}-${nextAttempt}`,
       delay: resolvePollDelayMs(nextAttempt)
     }
   );

@@ -38,6 +38,9 @@ export function buildReviewerPrompt(input: ReviewerPromptInput): string {
   return [
     `Objective: ${request.objective ?? request.summary}`,
     request.instructions ? `Instructions from the user: ${request.instructions}` : undefined,
+    request.human_answers
+      ? `Answers from the user to earlier questions; do not ask these again:\n${request.human_answers}`
+      : undefined,
     `Policy: ${policy.id}`,
     `Evidence level: ${evidence.level}`,
     `Review cycle: ${(request.collaboration_cycle ?? 0) + 1}`,

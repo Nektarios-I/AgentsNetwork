@@ -100,7 +100,7 @@ beforeEach(async () => {
   vi.stubEnv("ACP_PERPLEXITY_API_KEY", "not-a-real-key");
   vi.stubEnv("ACP_PERPLEXITY_API_BASE_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   redis = new Redis(resolveE2eRedisUrl(), { maxRetriesPerRequest: null });
-});
+}, 30_000);
 
 afterEach(async () => {
   vi.unstubAllEnvs();

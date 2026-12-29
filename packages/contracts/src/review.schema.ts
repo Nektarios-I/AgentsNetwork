@@ -96,6 +96,8 @@ export const ReviewRequestSchema = z.object({
   summary: z.string().min(1),
   objective: z.string().min(1).optional(),
   instructions: z.string().min(1).optional(),
+  /** Answers of the user to earlier questions about this run. */
+  human_answers: z.string().min(1).optional(),
   compact_context: z.string().min(1).optional(),
   collaboration_cycle: z.number().int().nonnegative().optional(),
   createdAt: z.string().datetime()
