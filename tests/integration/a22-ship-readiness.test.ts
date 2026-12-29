@@ -11,9 +11,9 @@ function readRepoFile(relativePath: string): string {
 }
 
 describe("A22 ship readiness", () => {
-  it("packages version 0.2.0 for the release candidate", () => {
+  it("packages version 0.3.0, the final release", () => {
     const pkg = JSON.parse(readRepoFile("package.json")) as { version: string };
-    expect(pkg.version).toBe("0.2.0");
+    expect(pkg.version).toBe("0.3.0");
   });
 
   it("documents changelog and human ship/PR packet", () => {
@@ -24,6 +24,7 @@ describe("A22 ship readiness", () => {
     const planning = readRepoFile("docs/planning/A22_PLANNING.md");
 
     expect(changelog).toContain("## [0.2.0]");
+    expect(changelog).toContain("## [0.3.0]");
     expect(checklist).toContain("v0.2.0");
     expect(checklist).toContain("git remote add origin");
     expect(prBody).toContain("A22");
@@ -40,6 +41,6 @@ describe("A22 ship readiness", () => {
     expect(workflow).toContain("syft");
     expect(readme).not.toContain("Next: A16+");
     expect(readme).toContain("A22");
-    expect(readme).toContain("0.2.0");
+    expect(readme).toContain("0.3.0");
   });
 });

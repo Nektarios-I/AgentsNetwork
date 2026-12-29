@@ -2,6 +2,16 @@
 
 All notable packaged releases of Agent Control Plane are recorded here.
 
+## [0.3.0] — December 2026, final release
+
+ACP is a completed experiment and is not actively maintained. See the [case study](docs/CASE_STUDY.md).
+
+- Stabilisation: defects fixed test first, including a CI end-to-end job that passed without running any test ([record](docs/STABILISATION.md))
+- Task queue, check-in summary and pull requests with evidence, tested with stand-ins
+- Claude Code as worker and reviewer, proven in small live runs
+- Ten-task comparison: ACP was not more correct than the agent alone
+- `templates/agent-gate`: a reusable CI check
+
 ## [0.2.0] — 2026-07-20 (prepared; tag push is human-only)
 
 First operational release candidate for the `a2-operational-foundation` line.

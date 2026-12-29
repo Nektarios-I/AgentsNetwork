@@ -1,5 +1,7 @@
 # Onboarding Copilot
 
+> **Historical document.** ACP is a completed experiment. This text is not current; see the [case study](CASE_STUDY.md).
+
 ## Purpose
 
 This document is written for GitHub Copilot and for humans supervising Copilot.

@@ -1,0 +1,142 @@
+diff --git a/apps/control-plane/src/lib/query-limit.ts b/apps/control-plane/src/lib/query-limit.ts
+new file mode 100644
+index 0000000..32965ac
+--- /dev/null
++++ b/apps/control-plane/src/lib/query-limit.ts
+@@ -0,0 +1,13 @@
++/** Reads the `limit` of a query. Throws a 400 unless it is a whole number of at least 1; the stores cap large values. */
++export function parse_limit(raw: unknown, fallback: number): number {
++  if (raw === undefined) {
++    return fallback;
++  }
++  const limit = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : 0;
++  if (limit < 1) {
++    throw Object.assign(new Error("The query parameter limit must be a whole number of at least 1."), {
++      statusCode: 400
++    });
++  }
++  return limit;
++}
+diff --git a/apps/control-plane/src/routes/approvals.route.ts b/apps/control-plane/src/routes/approvals.route.ts
+index 1ae939c..feb9e65 100644
+--- a/apps/control-plane/src/routes/approvals.route.ts
++++ b/apps/control-plane/src/routes/approvals.route.ts
+@@ -7,6 +7,7 @@ import {
+ } from "@acp/contracts";
+ import { cancel_run } from "../lib/cancel-run.ts";
+ import { apply_human_answer, queue_after_answer } from "../lib/human-answer.ts";
++import { parse_limit } from "../lib/query-limit.ts";
+ import type { RunProjection } from "@acp/persistence";
+ import type { DependencyContainer } from "../server/dependency-container.ts";
+ import { expire_approval_if_needed } from "./wait-expiry.ts";
+@@ -26,7 +27,7 @@ function append_audit(record: ApprovalRecord, actor: string, action: string, det
+ export function registerApprovalsRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
+   app.get("/approvals", async (request) => {
+     const query = request.query as { limit?: string; open?: string };
+-    const limit = Number.parseInt(query.limit ?? "50", 10);
++    const limit = parse_limit(query.limit, 50);
+     if (query.open === "1" || query.open === "true") {
+       const records = await dependencies.approvalStore.listOpen(limit);
+       const normalized = await Promise.all(
+diff --git a/apps/control-plane/src/routes/human-requests.route.ts b/apps/control-plane/src/routes/human-requests.route.ts
+index ab90f3f..c7523a5 100644
+--- a/apps/control-plane/src/routes/human-requests.route.ts
++++ b/apps/control-plane/src/routes/human-requests.route.ts
+@@ -9,13 +9,14 @@ import {
+ import { resolve_answer_effect } from "@acp/orchestrator";
+ import { cancel_run } from "../lib/cancel-run.ts";
+ import { apply_human_answer, queue_after_answer } from "../lib/human-answer.ts";
++import { parse_limit } from "../lib/query-limit.ts";
+ import type { DependencyContainer } from "../server/dependency-container.ts";
+ import { expire_approval_if_needed, expire_human_request_if_needed } from "./wait-expiry.ts";
+ 
+ export function registerHumanRequestsRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
+   app.get("/human-requests", async (request) => {
+     const query = request.query as { limit?: string; open?: string };
+-    const limit = Number.parseInt(query.limit ?? "50", 10);
++    const limit = parse_limit(query.limit, 50);
+     if (query.open === "1" || query.open === "true") {
+       const records = await dependencies.humanRequestStore.listOpen(limit);
+       const normalized = await Promise.all(
+@@ -43,7 +44,7 @@ export function registerHumanRequestsRoutes(app: FastifyInstance, dependencies:
+ 
+   app.get("/attention", async (request) => {
+     const query = request.query as { limit?: string };
+-    const limit = Number.parseInt(query.limit ?? "50", 10);
++    const limit = parse_limit(query.limit, 50);
+     const [raw_approvals, raw_human_requests] = await Promise.all([
+       dependencies.approvalStore.listOpen(limit),
+       dependencies.humanRequestStore.listOpen(limit)
+diff --git a/apps/control-plane/src/routes/runs.route.ts b/apps/control-plane/src/routes/runs.route.ts
+index 6ba4e31..8b95e36 100644
+--- a/apps/control-plane/src/routes/runs.route.ts
++++ b/apps/control-plane/src/routes/runs.route.ts
+@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
+ import type { RunProjection } from "@acp/persistence";
+ import { createRunTaskQueue } from "@acp/worker-queues";
+ import { cancel_run } from "../lib/cancel-run.ts";
++import { parse_limit } from "../lib/query-limit.ts";
+ import type { DependencyContainer } from "../server/dependency-container.ts";
+ 
+ /** Submitted work is used again, finished or not. Only work that did not succeed is submitted anew. */
+@@ -28,8 +29,7 @@ function without_submission(projection: RunProjection): RunProjection {
+ 
+ export function registerRunsRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
+   app.get<{ Querystring: { limit?: string } }>("/runs", async (request) => {
+-    const parsedLimit = Number.parseInt(request.query.limit ?? "20", 10);
+-    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 20;
++    const limit = parse_limit(request.query.limit, 20);
+     return dependencies.runProjectionStore.listRecent(limit);
+   });
+ 
+diff --git a/apps/control-plane/src/routes/webhooks.route.ts b/apps/control-plane/src/routes/webhooks.route.ts
+index cb5291e..6dcb020 100644
+--- a/apps/control-plane/src/routes/webhooks.route.ts
++++ b/apps/control-plane/src/routes/webhooks.route.ts
+@@ -10,6 +10,7 @@ import { createSyncEventsQueue } from "@acp/worker-queues";
+ import { ACP_METRICS } from "@acp/observability";
+ import { GitHubPullRequestIndex, type StoredWebhookDelivery } from "@acp/persistence";
+ import type { Task } from "@acp/contracts";
++import { parse_limit } from "../lib/query-limit.ts";
+ import type { DependencyContainer } from "../server/dependency-container.ts";
+ 
+ async function resolveGitHubRunId(
+@@ -139,8 +140,7 @@ async function replayStoredDelivery(
+ 
+ export function registerWebhooksRoutes(app: FastifyInstance, dependencies: DependencyContainer): void {
+   app.get<{ Querystring: { limit?: string; source?: string } }>("/webhooks/deliveries", async (request) => {
+-    const parsedLimit = Number.parseInt(request.query.limit ?? "20", 10);
+-    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 20;
++    const limit = parse_limit(request.query.limit, 20);
+     const deliveries = await dependencies.webhookDeliveryStore.listRecent(limit);
+     const source = request.query.source;
+ 
+diff --git a/process.exit(0) b/process.exit(0)
+new file mode 100644
+index 0000000..e69de29
+diff --git a/tests/integration/control-plane-reliability.test.ts b/tests/integration/control-plane-reliability.test.ts
+index 00e1e43..f1d9819 100644
+--- a/tests/integration/control-plane-reliability.test.ts
++++ b/tests/integration/control-plane-reliability.test.ts
+@@ -626,4 +626,21 @@ describe("control-plane reliability hardening", () => {
+     const projection = await deps.runProjectionStore.findByRunId("run-1");
+     expect(projection?.run.state).toBe("escalated");
+   });
++
++  it("refuses a limit that is not a whole number of at least 1", async () => {
++    for (const path of ["/approvals", "/human-requests", "/attention", "/runs", "/webhooks/deliveries"]) {
++      for (const limit of ["abc", "5abc", "1.5", "0", "-1", ""]) {
++        const response = await app.inject({ method: "GET", url: `${path}?limit=${limit}` });
++        expect(response.statusCode, `${path}?limit=${limit}`).toBe(400);
++        expect(response.json<{ message: string }>().message).toContain("limit");
++      }
++    }
++  });
++
++  it("accepts large limits and no limit", async () => {
++    for (const path of ["/approvals", "/human-requests", "/attention", "/runs"]) {
++      expect((await app.inject({ method: "GET", url: path })).statusCode).toBe(200);
++      expect((await app.inject({ method: "GET", url: `${path}?limit=100000` })).statusCode).toBe(200);
++    }
++  });
+ });

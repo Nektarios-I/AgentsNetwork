@@ -1,0 +1,154 @@
+diff --git a/apps/worker/src/integration/deliver-pull-request.ts b/apps/worker/src/integration/deliver-pull-request.ts
+index 1347844..963ffd7 100644
+--- a/apps/worker/src/integration/deliver-pull-request.ts
++++ b/apps/worker/src/integration/deliver-pull-request.ts
+@@ -84,9 +84,14 @@ async function open_pull_request(
+     return existing.html_url;
+   }
+ 
++  // The branch of a task this one depends on may be merged and deleted by now. Then the default
++  // branch is the base; pushRunBranch still refuses it unless the earlier commits are on it.
++  const repository = new RepositoryClient(access.client, owner, name);
++  const queued_base = run.metadata.base_branch as string | undefined;
+   const base_branch =
+-    (run.metadata.base_branch as string | undefined) ??
+-    (await new RepositoryClient(access.client, owner, name).getDefaultBranch());
++    queued_base !== undefined && (await repository.branchExists(queued_base))
++      ? queued_base
++      : await repository.getDefaultBranch();
+   await pushRunBranch({
+     worktree: workspace,
+     url: `${github.gitBaseUrl}/${owner}/${name}.git`,
+diff --git a/packages/github-integration/src/repo-client.ts b/packages/github-integration/src/repo-client.ts
+index 1833334..a29e7f7 100644
+--- a/packages/github-integration/src/repo-client.ts
++++ b/packages/github-integration/src/repo-client.ts
+@@ -17,6 +17,16 @@ export class RepositoryClient {
+     return response.json();
+   }
+ 
++  async branchExists(branch: string): Promise<boolean> {
++    const path = branch.split("/").map(encodeURIComponent).join("/");
++    const response = await this.client.request(`/repos/${this.owner}/${this.repo}/branches/${path}`);
++    if (response.status === 404) {
++      return false;
++    }
++    await read_response(response, "Looking for the branch");
++    return true;
++  }
++
+   async getDefaultBranch(): Promise<string> {
+     const response = await this.client.request(`/repos/${this.owner}/${this.repo}`);
+     return z.object({ default_branch: z.string().min(1) }).parse(await read_response(response, "Reading the repository"))
+diff --git a/process.exit(0) b/process.exit(0)
+new file mode 100644
+index 0000000..e69de29
+diff --git a/tests/integration/deliver-base-branch.test.ts b/tests/integration/deliver-base-branch.test.ts
+new file mode 100644
+index 0000000..1a8dbd7
+--- /dev/null
++++ b/tests/integration/deliver-base-branch.test.ts
+@@ -0,0 +1,103 @@
++import { beforeEach, describe, expect, it, vi } from "vitest";
++import type { RunProjection, RunProjectionStore } from "../../packages/persistence/src/index.ts";
++
++const mocks = vi.hoisted(() => ({
++  branchExists: vi.fn(),
++  getDefaultBranch: vi.fn(),
++  findPullRequest: vi.fn(),
++  createPullRequest: vi.fn(),
++  pushRunBranch: vi.fn()
++}));
++
++vi.mock("../../packages/config-loader/src/index.ts",() => ({
++  resolveIntegrationConfiguration: () => ({ github: { gitBaseUrl: "https://github.test" } })
++}));
++vi.mock("../../packages/evidence/src/index.ts",() => ({
++  hasRemote: async () => true,
++  pushRunBranch: mocks.pushRunBranch,
++  redactSecrets: (text: string) => text,
++  UnpublishedBaseError: class UnpublishedBaseError extends Error {}
++}));
++vi.mock("../../packages/github-integration/src/index.ts",() => ({
++  resolveGitHubAccess: async () => ({ client: {}, token: "made-up-value" }),
++  PullsClient: class {
++    findPullRequest = mocks.findPullRequest;
++    createPullRequest = mocks.createPullRequest;
++  },
++  RepositoryClient: class {
++    branchExists = mocks.branchExists;
++    getDefaultBranch = mocks.getDefaultBranch;
++  }
++}));
++vi.mock("../../packages/orchestrator/src/index.ts",() => ({ build_pull_request_text: () => ({ title: "Title", body: "Body" }) }));
++vi.mock("../../packages/persistence/src/index.ts",() => ({
++  EvidenceStore: class {
++    findById = async () => undefined;
++  },
++  UsageStore: class {
++    aggregateByRunId = async () => undefined;
++  }
++}));
++
++import { deliver_if_due } from "../../apps/worker/src/integration/deliver-pull-request.ts";
++
++const projection = (metadata: Record<string, unknown>): RunProjection =>
++  ({
++    run: {
++      id: "run-2",
++      state: "completed",
++      metadata: {
++        ...metadata,
++        workspace: { repository: "/repo", path: "/repo-run", branch: "acp/run-2", base_commit: "aaa", head_commit: "bbb" }
++      }
++    },
++    task: { deliver_as: "pull_request", targetRepository: { owner: "acme", name: "demo" } }
++  }) as unknown as RunProjection;
++
++const store = { update: async () => undefined } as unknown as RunProjectionStore;
++
++beforeEach(() => {
++  vi.resetAllMocks();
++  mocks.getDefaultBranch.mockResolvedValue("main");
++  mocks.createPullRequest.mockResolvedValue({ html_url: "https://github.test/acme/demo/pull/2" });
++});
++
++describe("base branch of a pull request", () => {
++  it("is the branch of the first task while that branch exists", async () => {
++    mocks.branchExists.mockResolvedValue(true);
++
++    const delivery = await deliver_if_due(store, {} as never, projection({ base_branch: "acp/run-1" }));
++
++    expect(delivery?.status).toBe("delivered");
++    expect(mocks.pushRunBranch).toHaveBeenCalledWith(expect.objectContaining({ base_branch: "acp/run-1" }));
++    expect(mocks.createPullRequest).toHaveBeenCalledWith(expect.objectContaining({ base: "acp/run-1" }));
++  });
++
++  it("is the default branch once the branch of the first task is gone", async () => {
++    mocks.branchExists.mockResolvedValue(false);
++
++    const delivery = await deliver_if_due(store, {} as never, projection({ base_branch: "acp/run-1" }));
++
++    expect(delivery?.status).toBe("delivered");
++    expect(mocks.pushRunBranch).toHaveBeenCalledWith(expect.objectContaining({ base_branch: "main" }));
++    expect(mocks.createPullRequest).toHaveBeenCalledWith(expect.objectContaining({ base: "main" }));
++  });
++
++  it("opens no pull request when the work of the deleted branch is not on the default branch", async () => {
++    mocks.branchExists.mockResolvedValue(false);
++    const { UnpublishedBaseError } = await import("../../packages/evidence/src/index.ts");
++    mocks.pushRunBranch.mockRejectedValue(new UnpublishedBaseError("main", new Error("not an ancestor")));
++
++    const delivery = await deliver_if_due(store, {} as never, projection({ base_branch: "acp/run-1" }));
++
++    expect(delivery?.status).toBe("failed");
++    expect(mocks.createPullRequest).not.toHaveBeenCalled();
++  });
++
++  it("does not look for a branch when the task has no dependency", async () => {
++    await deliver_if_due(store, {} as never, projection({}));
++
++    expect(mocks.branchExists).not.toHaveBeenCalled();
++    expect(mocks.createPullRequest).toHaveBeenCalledWith(expect.objectContaining({ base: "main" }));
++  });
++});

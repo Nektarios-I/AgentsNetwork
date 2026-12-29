@@ -1,0 +1,31 @@
+# Runs the acceptance tests of the base branch against the pull request. This runs the pull
+# request's code, so it gets a read-only token and no secrets.
+name: agent-gate-tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  agent-gate-acceptance-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Install your dependencies here, from a lock file, for example: npm ci
+
+      - name: Run the base branch's acceptance tests
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE:.agent-gate/gate.mjs" > "$RUNNER_TEMP/gate.mjs"
+          node "$RUNNER_TEMP/gate.mjs" --repo . --base "$BASE" --check tests

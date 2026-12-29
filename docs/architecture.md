@@ -1,5 +1,7 @@
 # Architecture
 
+> **Historical document.** ACP is a completed experiment. This text is not current; see the [case study](CASE_STUDY.md).
+
 ## Purpose
 
 Agent Control Plane is a self-contained orchestration package for supervising AI coding agents across repositories.

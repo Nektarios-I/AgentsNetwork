@@ -130,7 +130,7 @@ Same starting commit, tasks and commands; Claude Sonnet 5.5 for all work and rev
 | False alarms | none possible | in 2 runs |
 | Questions to the owner | 0 | 2, both caused by ACP |
 | Time | 2073 s | 2988 s |
-| Price at API rates, not billed | $2.20 | $3.13 |
+| Price at API rates, not billed | $2.21 | $3.13 |
 
 ACP was not better here. The defect that only Claude alone made was not caught by ACP's loop; ACP's worker did not make
 it. Two of ACP's eight fix cycles were useful. Ten small tasks in this repository cannot prove a small difference.

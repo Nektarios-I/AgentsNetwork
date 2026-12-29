@@ -1,0 +1,102 @@
+diff --git a/scripts/dev-cli.mjs b/scripts/dev-cli.mjs
+index 7368ddd..7cf1486 100644
+--- a/scripts/dev-cli.mjs
++++ b/scripts/dev-cli.mjs
+@@ -80,7 +80,49 @@ Shared options:
+ `);
+ }
+ 
++const FLAG_OPTIONS = ["--help", "-h", "--one-iteration-only", "--read-only-mode", "--confirm-before-external-action", "--json", "--no-json", "--logs"];
++const VALUE_OPTIONS = [
++  "--adapter", "-a", "--policy", "-p", "--objective", "-o", "--name", "-n", "--owner", "--repo", "--risk-tier",
++  "--decision", "--action", "--comment", "--answer-text", "--option-id", "--secret-ref", "--attestation",
++  "--decided-by", "--responded-by", "--narrower-scope", "--environment", "--accept", "--protect", "--after",
++  "--ref", "--hours", "--review-simulation", "--base-url", "--timeout", "--limit", "--source", "--log-stream",
++  "--offset"
++];
++const NUMBER_RULES = {
++  "--limit": (value) => /^\d+$/.test(value) && Number(value) >= 1,
++  "--timeout": (value) => /^\d+$/.test(value) && Number(value) >= 1,
++  "--offset": (value) => /^\d+$/.test(value),
++  "--hours": (value) => value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) > 0
++};
++const NUMBER_HINTS = {
++  "--limit": "a whole number of at least 1",
++  "--timeout": "a whole number of at least 1",
++  "--offset": "a whole number of at least 0",
++  "--hours": "a number above 0"
++};
++
++function checkOptionValues(argv) {
++  for (let index = 0; index < argv.length; index += 1) {
++    const arg = argv[index];
++    if (!VALUE_OPTIONS.includes(arg)) {
++      continue;
++    }
++
++    const value = argv[index + 1];
++    if (value === undefined || VALUE_OPTIONS.includes(value) || FLAG_OPTIONS.includes(value)) {
++      throw new Error(`${arg} requires a value`);
++    }
++
++    if (NUMBER_RULES[arg] && !NUMBER_RULES[arg](value)) {
++      throw new Error(`${arg} needs ${NUMBER_HINTS[arg]}, got: ${value}`);
++    }
++
++    index += 1;
++  }
++}
++
+ function parseFlags(argv) {
++  checkOptionValues(argv);
+   const flags = {
+     adapter: "cursor-agent",
+     policy: "local-dev-policy",
+@@ -741,7 +783,14 @@ async function queueCommand(subcommand, id, flags) {
+ }
+ 
+ async function main() {
+-  const { flags, positionals } = parseFlags(process.argv.slice(2));
++  let parsed;
++  try {
++    parsed = parseFlags(process.argv.slice(2));
++  } catch (error) {
++    console.error(`[dev-cli] ${error instanceof Error ? error.message : String(error)}`);
++    process.exit(1);
++  }
++  const { flags, positionals } = parsed;
+ 
+   if (flags.help || positionals.length === 0) {
+     printUsage();
+diff --git a/tests/integration/dev-cli-queue.test.ts b/tests/integration/dev-cli-queue.test.ts
+index 683cbd7..576e650 100644
+--- a/tests/integration/dev-cli-queue.test.ts
++++ b/tests/integration/dev-cli-queue.test.ts
+@@ -76,6 +76,27 @@ it("does not add a task without a command that decides", async () => {
+   expect(requests).toEqual([]);
+ });
+ 
++it.each([
++  [["run", "list", "--limit"], "--limit"],
++  [["task", "submit", "--objective", "--policy", "x"], "--objective"],
++  [["run", "list", "--limit", "0"], "--limit"],
++  [["run", "list", "--limit", "1.5"], "--limit"],
++  [["run", "follow", "run-1", "--timeout", "abc"], "--timeout"],
++  [["run", "logs", "run-1", "--offset", "-1"], "--offset"],
++  [["checkin", "--hours", "0"], "--hours"]
++])("refuses %j without sending a request", async (args, option) => {
++  const { code, err } = await cli(...args);
++  expect(code).toBe(1);
++  expect(err).toContain(option);
++  expect(requests).toEqual([]);
++});
++
++it("still accepts a value that starts with a dash", async () => {
++  const { code } = await cli("run", "approvals", "decide", "approval-1", "--decision", "approve", "--comment", "- looks fine");
++  expect(code).toBe(0);
++  expect(requests[0]!.body).toMatchObject({ comment: "- looks fine" });
++});
++
+ it("lists, removes and delivers again", async () => {
+   await cli("queue", "list");
+   await cli("queue", "remove", "queue-1");

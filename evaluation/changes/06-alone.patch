@@ -1,0 +1,105 @@
+diff --git a/apps/acp-ui/public/checkin.js b/apps/acp-ui/public/checkin.js
+index b6e4302..908d007 100644
+--- a/apps/acp-ui/public/checkin.js
++++ b/apps/acp-ui/public/checkin.js
+@@ -120,6 +120,7 @@
+         ["Needs you", check_in.needs_me],
+         ["Finished", check_in.finished],
+         ["Failed", check_in.failed],
++        ["Cancelled", check_in.cancelled ?? []],
+         ["Running", check_in.running],
+         ["Waiting", check_in.waiting]
+       ].map(([title, items]) =>
+diff --git a/apps/control-plane/src/lib/check-in.ts b/apps/control-plane/src/lib/check-in.ts
+index 20a9af6..00d1150 100644
+--- a/apps/control-plane/src/lib/check-in.ts
++++ b/apps/control-plane/src/lib/check-in.ts
+@@ -32,6 +32,8 @@ export interface CheckIn {
+   needs_me: CheckInItem[];
+   finished: CheckInItem[];
+   failed: CheckInItem[];
++  /** Runs the user cancelled; they are not failures. */
++  cancelled: CheckInItem[];
+   running: CheckInItem[];
+   waiting: CheckInItem[];
+   cost: { today_usd: number; daily_limit_usd: number; period_usd: number; has_estimates: boolean; has_unknown: boolean };
+@@ -73,6 +75,7 @@ export async function build_check_in(dependencies: DependencyContainer, hours: n
+     needs_me: [],
+     finished: [],
+     failed: [],
++    cancelled: [],
+     running: [],
+     waiting: [],
+     cost: {
+@@ -137,8 +140,10 @@ export async function build_check_in(dependencies: DependencyContainer, hours: n
+       check_in.needs_me.push(item);
+     } else if (run.state === "completed") {
+       check_in.finished.push({ ...item, summary: projection.last_review?.decision.summary ?? item.summary });
+-    } else if (run.state === "failed" || run.state === "escalated" || run.state === "cancelled") {
++    } else if (run.state === "failed" || run.state === "escalated") {
+       check_in.failed.push(item);
++    } else if (run.state === "cancelled") {
++      check_in.cancelled.push(item);
+     } else {
+       check_in.running.push(item);
+     }
+diff --git a/process.exit(0) b/process.exit(0)
+new file mode 100644
+index 0000000..e69de29
+diff --git a/scripts/check-in-text.mjs b/scripts/check-in-text.mjs
+index 1565e30..4b9d130 100644
+--- a/scripts/check-in-text.mjs
++++ b/scripts/check-in-text.mjs
+@@ -46,6 +46,7 @@ export function format_check_in(check_in) {
+     ["NEEDS YOU", check_in.needs_me],
+     ["FINISHED", check_in.finished],
+     ["FAILED", check_in.failed],
++    ["CANCELLED", check_in.cancelled ?? []],
+     ["RUNNING", check_in.running],
+     ["WAITING", check_in.waiting]
+   ];
+diff --git a/tests/e2e/acceptance.e2e.ts b/tests/e2e/acceptance.e2e.ts
+index b326702..973b3ce 100644
+--- a/tests/e2e/acceptance.e2e.ts
++++ b/tests/e2e/acceptance.e2e.ts
+@@ -66,4 +66,18 @@ describe("the check-in", () => {
+     expect(check_in.finished[0].delivery).toMatchObject({ status: "skipped", error: expect.stringContaining("ACP_GITHUB_TOKEN") });
+     expect(check_in.finished[0].cost_usd).toBeCloseTo(0.51);
+   }, 90_000);
++
++  it("lists a cancelled run in a group of its own", async () => {
++    worker.state = "running";
++    const run_id = await loop.submit();
++    const { task } = await loop.run(run_id);
++    await loop.deliver("run-task", { runId: run_id, taskId: task!.id, task });
++    await loop.post(`/runs/${run_id}/cancel`);
++    const check_in = await loop.get("/check-in");
++    expect(check_in.cancelled.map((item: { run_id: string }) => item.run_id)).toEqual([run_id]);
++    expect(check_in.cancelled[0].state).toBe("cancelled");
++    for (const group of ["needs_me", "finished", "failed", "running", "waiting"]) {
++      expect(check_in[group]).toEqual([]);
++    }
++  }, 60_000);
+ });
+diff --git a/tests/integration/dev-cli-queue.test.ts b/tests/integration/dev-cli-queue.test.ts
+index 683cbd7..0b82a13 100644
+--- a/tests/integration/dev-cli-queue.test.ts
++++ b/tests/integration/dev-cli-queue.test.ts
+@@ -20,6 +20,7 @@ const check_in = {
+   ],
+   finished: [{ ...item, run_id: "run-1", cost_usd: 0.51, delivery: { status: "delivered", attempts: 1, url: "https://github.com/a/b/pull/1" } }],
+   failed: [{ ...item, summary: "The \u001b[31mworker failed" }],
++  cancelled: [{ ...item, run_id: "run-4", state: "cancelled", summary: "Stopped by the user" }],
+   running: [],
+   waiting: [item],
+   cost: { today_usd: 1.5, daily_limit_usd: 5, period_usd: 1.2, has_estimates: true, has_unknown: false }
+@@ -94,6 +95,9 @@ it("prints the check-in with the command that answers each question", async () =
+   expect(out).toContain("cancel: Cancel the run");
+   expect(out).toContain("queue deliver run-3");
+   expect(out).toContain("https://github.com/a/b/pull/1");
++  expect(out).toContain("FAILED (1)");
++  expect(out).toContain("CANCELLED (1)");
++  expect(out).toContain("Run: run-4");
+   expect(out).toContain("$1.50 of $5.00 today");
+   expect(out).toContain("estimate");
+   expect(out).not.toContain("\u001b");

@@ -1,5 +1,7 @@
 # A3 environment variables — copy into `.env`
 
+> **Historical document.** ACP is a completed experiment. This text is not current; see the [case study](CASE_STUDY.md).
+
 When you are ready to enable live integrations, add these to your project `.env` file (never commit it).
 
 ```env

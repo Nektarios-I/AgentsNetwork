@@ -1,0 +1,67 @@
+diff --git a/packages/evidence/src/redact.ts b/packages/evidence/src/redact.ts
+index 93fe138..a2de5bf 100644
+--- a/packages/evidence/src/redact.ts
++++ b/packages/evidence/src/redact.ts
+@@ -12,6 +12,17 @@ const TOKEN_PATTERNS: Array<[RegExp, string]> = [
+ const SECRET_NAME = "[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|credential)[A-Za-z0-9_]*";
+ const QUOTED_VALUE = new RegExp(`(${SECRET_NAME}["']?\\s*[:=]\\s*)(["'\`])([^"'\`\\n]{6,})\\2`, "gi");
+ const ENV_VALUE = /^([+\- ]?\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*=)(?!["'])(\S{6,})/gm;
++// Unquoted value at the start of a line (optionally a diff line or `export`), any case. Skips
++// references ($, {, [, (), comparisons, calls, numbers, property access and type keywords.
++const UNQUOTED_VALUE = new RegExp(
++  `^([+\\- ]?\\s*(?:export\\s+)?${SECRET_NAME}\\s*[:=]\\s*)` +
++    "(?![\\s\"'`$={\\[<(>])" +
++    "(?![\\d.]+[;,]?\\s*$)" +
++    "(?!(?:string|number|boolean|unknown|any|never|null|undefined|true|false|void)\\b)" +
++    "(?![A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)+[;,]?\\s*$)" +
++    "(?=[^\\s(]{6,})([^\\s(]+)(?=\\s|$)",
++  "gim"
++);
+ const URL_PASSWORD = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)([^\s@/]+)(@)/gi;
+ const BEARER = /(\bBearer\s+)[A-Za-z0-9._~+/-]{12,}=*/g;
+ 
+@@ -37,6 +48,7 @@ export function redactSecrets(text: string, env: NodeJS.ProcessEnv = process.env
+   return result
+     .replace(QUOTED_VALUE, "$1$2[REDACTED]$2")
+     .replace(ENV_VALUE, "$1[REDACTED]")
++    .replace(UNQUOTED_VALUE, "$1[REDACTED]")
+     .replace(URL_PASSWORD, "$1[REDACTED]$3")
+     .replace(BEARER, "$1[REDACTED]");
+ }
+diff --git a/tests/integration/workspace-evidence.test.ts b/tests/integration/workspace-evidence.test.ts
+index bd801e9..3f64052 100644
+--- a/tests/integration/workspace-evidence.test.ts
++++ b/tests/integration/workspace-evidence.test.ts
+@@ -111,6 +111,32 @@ describe("redaction", () => {
+     }
+   });
+ 
++  it("removes unquoted values of secret names in any case, in diff lines and after export", () => {
++    const text = [
++      "password: hunter2hunter2",
++      "db_password=hunter2hunter2",
++      "+  Api_Token: hunter2hunter2",
++      "-DB_SECRET=hunter2hunter2",
++      "export db_password=hunter2hunter2"
++    ].join("\n");
++    const result = redactSecrets(text, {});
++    expect(result).not.toContain("hunter2");
++    expect(result.split("\n")).toHaveLength(5);
++    expect(result).toContain("+  Api_Token: [REDACTED]");
++  });
++
++  it("keeps annotations, calls, property access, references and numbers", () => {
++    const code = [
++      "  password: string;",
++      "password: getPassword();",
++      "password = config.password;",
++      "db_password=${DB_PASSWORD}",
++      "max_tokens: 200000",
++      "+  token: number,"
++    ].join("\n");
++    expect(redactSecrets(code, {})).toBe(code);
++  });
++
+   it("keeps ordinary code", () => {
+     const code = "const token = getToken();\nif (password === undefined) return;";
+     expect(redactSecrets(code, {})).toBe(code);

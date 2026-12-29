@@ -1,0 +1,201 @@
+diff --git a/apps/acp-ui/public/attention.html b/apps/acp-ui/public/attention.html
+index afa80f2..a7679f6 100644
+--- a/apps/acp-ui/public/attention.html
++++ b/apps/acp-ui/public/attention.html
+@@ -39,6 +39,27 @@
+     const humanEl = document.getElementById("human-requests");
+     const outputEl = document.getElementById("command-output");
+ 
++    // Asks before cancel/reject, ignores clicks while sending, and re-enables the button on failure.
++    async function submit(button, choice, question, { path, payload, pending, done, failed }) {
++      if (button.disabled) return;
++      if ((choice === "cancel" || choice === "reject") && !window.confirm(question)) return;
++      button.disabled = true;
++      showMessage(messageEl, pending, "info");
++      try {
++        const { body } = await apiFetch(path, { method: "POST", body: JSON.stringify(payload) });
++        if (body.ok) {
++          showMessage(messageEl, done, "success");
++          load();
++          return;
++        }
++        showMessage(messageEl, body.error || failed, "error");
++        showCommandOutput(outputEl, body);
++      } catch (error) {
++        showMessage(messageEl, `${failed}: ${error instanceof Error ? error.message : String(error)}`, "error");
++      }
++      button.disabled = false;
++    }
++
+     function renderApprovals(items) {
+       if (!items || items.length === 0) {
+         approvalsEl.textContent = "No open approvals.";
+@@ -66,18 +87,11 @@
+           const id = button.getAttribute("data-approve");
+           const decision = approvalsEl.querySelector(`[data-approval-decision="${id}"]`).value;
+           const comment = approvalsEl.querySelector(`[data-approval-comment="${id}"]`).value;
+-          showMessage(messageEl, "Submitting decision…", "info");
+-          const { body } = await apiFetch(`/api/approvals/${encodeURIComponent(id)}/decide`, {
+-            method: "POST",
+-            body: JSON.stringify({ decision, comment })
++          await submit(button, decision, `Really ${decision} approval ${id}?`, {
++            path: `/api/approvals/${encodeURIComponent(id)}/decide`,
++            payload: { decision, comment },
++            pending: "Submitting decision…", done: "Decision recorded", failed: "Decide failed"
+           });
+-          if (body.ok) {
+-            showMessage(messageEl, "Decision recorded", "success");
+-            load();
+-          } else {
+-            showMessage(messageEl, body.error || "Decide failed", "error");
+-            showCommandOutput(outputEl, body);
+-          }
+         });
+       });
+     }
+@@ -114,18 +128,11 @@
+           const answer_text = humanEl.querySelector(`[data-human-answer="${id}"]`).value;
+           const secret_ref = humanEl.querySelector(`[data-human-secret-ref="${id}"]`).value;
+           const attestation = humanEl.querySelector(`[data-human-attestation="${id}"]`).value;
+-          showMessage(messageEl, "Submitting response…", "info");
+-          const { body } = await apiFetch(`/api/human-requests/${encodeURIComponent(id)}/respond`, {
+-            method: "POST",
+-            body: JSON.stringify({ action, answer_text, secret_ref, attestation })
++          await submit(button, action, `Really ${action} human request ${id}?`, {
++            path: `/api/human-requests/${encodeURIComponent(id)}/respond`,
++            payload: { action, answer_text, secret_ref, attestation },
++            pending: "Submitting response…", done: "Response recorded", failed: "Respond failed"
+           });
+-          if (body.ok) {
+-            showMessage(messageEl, "Response recorded", "success");
+-            load();
+-          } else {
+-            showMessage(messageEl, body.error || "Respond failed", "error");
+-            showCommandOutput(outputEl, body);
+-          }
+         });
+       });
+     }
+diff --git a/apps/acp-ui/tests/attention-page.test.ts b/apps/acp-ui/tests/attention-page.test.ts
+new file mode 100644
+index 0000000..19200ca
+--- /dev/null
++++ b/apps/acp-ui/tests/attention-page.test.ts
+@@ -0,0 +1,117 @@
++import { readFileSync } from "node:fs";
++import { join } from "node:path";
++import { createContext, runInContext } from "node:vm";
++import { expect, it } from "vitest";
++
++const folder = join(import.meta.dirname, "..", "public");
++const attention = { count: 2, approvals: [{ id: "a1", run_id: "r1" }], human_requests: [{ id: "h1", run_id: "r1" }] };
++
++type Button = { disabled: boolean; click: () => Promise<void>; getAttribute: () => string; addEventListener: (type: string, handler: () => Promise<void>) => void };
++
++function make_button(id: string): Button {
++  const handlers: Array<() => Promise<void>> = [];
++  const button: Button = {
++    disabled: false,
++    getAttribute: () => id,
++    addEventListener: (_type, handler) => void handlers.push(handler),
++    // Like a browser: a disabled button gets no click.
++    click: async () => {
++      if (!button.disabled) await Promise.all(handlers.map((handler) => handler()));
++    }
++  };
++  return button;
++}
++
++/** Loads attention.html on a fake DOM with `choice` selected and returns its two buttons and what was sent. */
++async function load_page(choice: string, confirmAnswer: boolean, post: () => Promise<object>) {
++  const buttons = { approve: make_button("a1"), respond: make_button("h1") };
++  const posts: string[] = [];
++  const messages: string[] = [];
++  const state = { confirms: 0 };
++  const node = (id: string) => ({
++    hidden: false, className: "", innerHTML: "", dataset: {}, style: {},
++    set textContent(value: string) {
++      if (id === "message") messages.push(value);
++    },
++    classList: { add() {}, remove() {}, toggle() {} }, appendChild() {}, addEventListener() {},
++    querySelectorAll: (selector: string) => [selector.includes("data-approve") ? buttons.approve : buttons.respond],
++    querySelector: () => ({ value: choice })
++  });
++  const nodes = new Map<string, ReturnType<typeof node>>();
++  const getNode = (id: string) => {
++    if (!nodes.has(id)) nodes.set(id, node(id));
++    return nodes.get(id)!;
++  };
++  const document = { getElementById: getNode, querySelector: getNode, querySelectorAll: () => [], createElement: getNode, addEventListener() {}, body: getNode("body") };
++  const window = {
++    location: { search: "" }, document,
++    confirm: () => {
++      state.confirms += 1;
++      return confirmAnswer;
++    }
++  } as Record<string, unknown>;
++  const context = createContext({
++    window, document, URLSearchParams, console, navigator: {}, setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout,
++    fetch: async (path: string, options?: { method?: string }) => {
++      if (options?.method !== "POST") return { status: 200, ok: true, text: async () => JSON.stringify({ ok: true, attention }) };
++      posts.push(path);
++      const body = await post();
++      return { status: 200, ok: true, text: async () => JSON.stringify(body) };
++    }
++  });
++  const html = readFileSync(join(folder, "attention.html"), "utf8");
++  runInContext(readFileSync(join(folder, "app.js"), "utf8"), context);
++  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script!, context);
++  await new Promise((resolve) => setTimeout(resolve, 20));
++  return { buttons, posts, messages, state };
++}
++
++const ok = async () => ({ ok: true });
++
++it.each(["cancel", "reject"])("asks before %s and sends nothing when declined", async (choice) => {
++  const page = await load_page(choice, false, ok);
++  await page.buttons.approve.click();
++  await page.buttons.respond.click();
++  expect(page.state.confirms).toBe(2);
++  expect(page.posts).toEqual([]);
++});
++
++it("sends cancel after the user agrees", async () => {
++  const page = await load_page("cancel", true, ok);
++  await page.buttons.approve.click();
++  await page.buttons.respond.click();
++  expect(page.state.confirms).toBe(2);
++  expect(page.posts).toHaveLength(2);
++});
++
++it("sends other choices without asking", async () => {
++  const page = await load_page("approve", false, ok);
++  await page.buttons.approve.click();
++  await page.buttons.respond.click();
++  expect(page.state.confirms).toBe(0);
++  expect(page.posts).toHaveLength(2);
++});
++
++it("sends once when a button is clicked twice while sending", async () => {
++  let release = () => {};
++  const slow = () => new Promise<object>((resolve) => (release = () => resolve({ ok: true })));
++  const page = await load_page("approve", true, slow);
++  const first = page.buttons.approve.click();
++  await new Promise((resolve) => setTimeout(resolve, 20));
++  await page.buttons.approve.click();
++  release();
++  await first;
++  expect(page.posts).toHaveLength(1);
++});
++
++it.each([
++  ["an error answer", async () => ({ ok: false, error: "boom" })],
++  ["an unreachable server", async () => Promise.reject(new Error("offline"))]
++])("shows the error and allows a retry after %s", async (_name, failing) => {
++  const page = await load_page("approve", true, failing);
++  await page.buttons.approve.click();
++  expect(page.messages.some((text) => text.includes("boom") || text.includes("offline"))).toBe(true);
++  expect(page.buttons.approve.disabled).toBe(false);
++  await page.buttons.approve.click();
++  expect(page.posts).toHaveLength(2);
++});

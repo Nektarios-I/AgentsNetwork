@@ -1,36 +1,99 @@
-<div align="center">
-
 # Agent Control Plane
 
-**One AI agent writes the code. A second one reviews it. Policy decides, and a person signs off on anything risky.**
+**An outer loop around coding agents: one agent writes, ACP runs the tests, a second agent reviews, and a person decides what is risky.**
 
-<a href="https://github.com/Nektarios-I/AgentsNetwork/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Nektarios-I/AgentsNetwork/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-<img alt="TypeScript: Node 24+" src="https://img.shields.io/badge/TypeScript-Node%2024%2B-3178C6?style=flat-square&logo=typescript&logoColor=white">
-<img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-1a7f37?style=flat-square">
+> **Status: Completed experiment. Not actively maintained.**
+> Version 0.3.0, the final release (milestones up to A22, then stabilisation).
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Status](#status) · [Docs](docs/architecture.md)
+[Result](#the-result) · [Why I stopped](#why-i-stopped) · [How it works](#how-it-works) · [Quick start](#quick-start) · [What to use instead](#what-to-use-instead) · [Case study](docs/CASE_STUDY.md)
 
-</div>
+## The result
+
+I gave ten small tasks on this repository to a coding agent alone and to the same agent inside ACP (December 2026).
+ACP did not do better.
+
+| | Agent alone | With ACP |
+|---|---|---|
+| Missed defects in work called finished | 1 | 1 |
+| False alarms from a reviewer | no reviewer | in 2 tasks |
+| Times it needed me | 0 (told not to ask) | 2 |
+| Total time | 35 min | 50 min |
+| Cost at API rates (nothing was billed) | $2.21 | $3.13 |
+| Model, for work and review | Claude Sonnet 5.5 | Claude Sonnet 5.5 |
+
+"Agent alone" was one non-interactive session, without a goal loop or a separate code review. Ten tasks, one run each, in
+ACP's own repository, with one model. This cannot show a small difference, and it does not
+show that review by several agents never helps. The [case study](docs/CASE_STUDY.md) has the method, every task and the
+limits; [evaluation/](evaluation/) has the tasks, hidden tests and all 20 changes.
+
+## Why I built it
+
+I was copying text between two agents: the output of the one that wrote code into the one that reviewed it, and the
+findings back again. I wanted them to exchange work without me, and to stop and ask me only when it mattered.
+
+## Why I stopped
+
+- **Current agents do much of this themselves** (as of December 2026). Claude Code has a
+  [goal loop](https://code.claude.com/docs/en/goal), [worktrees](https://code.claude.com/docs/en/worktrees),
+  [code review in its own context window](https://code.claude.com/docs/en/code-review-local),
+  [pull request auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web) and a
+  [spending limit](https://code.claude.com/docs/en/cli-reference) for non-interactive runs. Codex has
+  [goals](https://learn.chatgpt.com/docs/long-running-work).
+- **In my test ACP was not more correct.** It took longer, cost more and stopped twice to ask me because of its own
+  weaknesses.
+- **Similar tools already exist.** The descriptions are each project's own; I have not tested them.
+
+  | Tool | What its README says |
+  |---|---|
+  | [Orca](https://github.com/stablyai/orca) | Orchestrator: many agent CLIs side by side, failing checks and review comments sent back to an agent |
+  | [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator) | Orchestrator: fleets of agents from task to merged pull request, with an optional reviewer agent |
+  | [parallel-code](https://github.com/johannesjo/parallel-code) | Orchestrator: agents from any vendor in worktrees, with a second-opinion review by another model |
+  | [no_human](https://github.com/no-human-ai/no_human) | Verification gate: a different model in a fresh session tries to refute "done", and tests are checked for tampering |
+  | [Software Factory](https://github.com/agentrail-co/software-factory) | Verification gate: re-checks each pull request in an isolated container, with a human approval of the exact commit |
+  | [coding-agent-test-gate](https://github.com/phanes-ads/coding-agent-test-gate) | Verification gate: a stop hook and CI check that require a test run on the exact code and show changed tests |
+
+- **Vendors add these features faster than I can maintain my own.** That is my judgement, not a measurement.
+
+## What is still true
+
+An agent that checks its own work is not independent proof. In the comparison, agents reported work as finished while
+some new tests had never run. Acceptance tests that the agent cannot edit, run outside its session, are still useful.
+[templates/agent-gate](templates/agent-gate/) is a small CI workflow that does this.
+
+## When something like ACP might still be worth it
+
+These are **untested ideas**, not results:
+
+- agents from several vendors under one policy and one audit trail,
+- private or local models that no hosted tool can reach,
+- weak, cheap models that need more correction than the strong model I tested.
+
+## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
   <img alt="A task goes through a queue to a coding agent. Evidence goes to a reviewer, and the policy engine completes the run, returns it for a fix, or asks a person." src="docs/images/architecture-light.svg" width="100%">
 </picture>
 
-## Why
+ACP takes the difference between the workspace before and after the agent, runs your commands itself, and gives both to a
+separate reviewer. A [policy](config/policies/local-dev-policy.yaml) turns the verdict and the task's risk into the next
+step: finish, ask for a fix, or ask a person. With the shipped policies, a task you mark high or critical waits for a
+person. A failed run cannot be approved.
 
-Coding agents say "done" when they are not. ACP does not take the agent's word for it: it compares the workspace before and after, runs your tests itself, and gives that evidence to a separate reviewer.
+## Screenshots
 
-- **Evidence, not claims.** Every decision rests on the real diff and the real test result.
-- **Automatic fix cycles.** Review findings go back to the agent until the work passes or needs a person.
-- **Human approval built in.** High-risk and critical tasks always wait for a person. A failed run can never be approved.
-- **Full history.** Every step is stored as an event, so you can see why a run ended the way it did.
+These show the local operator panel with demonstration data from stand-ins, not from a live agent.
 
 ![A high-risk run waiting for a person's decision](docs/images/attention-desktop.png)
 
+![The list of runs](docs/images/runs-desktop.png)
+
+![One run with its history](docs/images/run-detail-desktop.png)
+
 ## Quick start
 
-Needs Node.js 24 or 25 and Redis (WSL or Docker on Windows). No API keys: without them, ACP uses built-in stand-ins.
+Needs Node.js 24 or 25, Git, and Redis (WSL or Docker on Windows). No API keys: without them, ACP uses built-in
+stand-ins, so nothing is billed and no real agent runs.
 
 ```bash
 git clone https://github.com/Nektarios-I/AgentsNetwork.git
@@ -44,16 +107,19 @@ Then, in a second terminal:
 ```bash
 node scripts/dev-cli.mjs task submit --objective "smoke test"
 node scripts/dev-cli.mjs run list
-pnpm -F acp-ui dev              # http://127.0.0.1:3080/stack.html
+node scripts/resolve-pnpm.mjs run dev:ui      # http://127.0.0.1:3080/stack.html
 ```
 
-Stop everything with `node scripts/dev-down.mjs`. Details: [setup](SETUP.md) · [development](DEVELOPMENT.md) · [deployment](DEPLOYMENT.md).
+If port 3000 is already in use, set `ACP_HTTP_PORT` to a free one in `.env` before you start.
 
-## How it works
+Stop the panel with Ctrl+C and the rest with `node scripts/dev-down.mjs`. More: [setup](SETUP.md) ·
+[Claude Code on your own plan](docs/CLAUDE_CODE_SETUP.md).
+
+## Architecture
 
 | Part | Job |
 |---|---|
-| [`apps/control-plane`](apps/control-plane) | HTTP API and GitHub webhooks |
+| [`apps/control-plane`](apps/control-plane) | HTTP API, task queue and GitHub webhooks |
 | [`apps/worker`](apps/worker) | Runs the loop: agent, evidence, review, decision |
 | [`apps/acp-ui`](apps/acp-ui) | Local operator panel |
 | [`packages/policy-engine`](packages/policy-engine) | Turns verdict and risk into the next step |
@@ -61,48 +127,31 @@ Stop everything with `node scripts/dev-down.mjs`. Details: [setup](SETUP.md) · 
 | [`packages/contracts`](packages/contracts) | Shared Zod schemas |
 | [`config/policies`](config/policies) | Review rules in YAML |
 
-## Risk decides how much freedom an agent gets
+More: [architecture](docs/architecture.md) · [documentation index](docs/README.md).
 
-Every task has a risk level. The [default policy](config/policies/default-review-policy.yaml) turns it into rules:
+## Limits
 
-| Risk | Can finish on its own | Automatic fix attempts |
-|---|:---:|:---:|
-| Low | Yes | 5 |
-| Medium | Yes | 3 |
-| High | No, a person approves | 2 |
-| Critical | No, a person approves | 1 |
-
-A [strict policy](config/policies/strict-review-policy.yaml) for sensitive repositories asks for approval at every level. Policies are plain YAML, so changing the rules needs no code.
-
-## Knowing when to stop
-
-Two agents can argue forever. ACP limits that in four ways:
-
-- **Tests come first.** If the local checks fail, the work goes straight back to the agent and no review is paid for.
-- **No going in circles.** When the reviewer raises the same blocking problem twice in a row, the run stops making automatic attempts.
-- **Optional budget.** Reviews, requests and context size can be capped per run. When the cap is reached, a person decides.
-- **Clear answers only.** The reviewer must return a structured verdict: approve, approve with notes, request changes, not enough evidence, reject or escalate. Free text is not accepted as approval.
-
-## How it is tested
-
-Every push runs type checks, linting, unit and integration tests, an end-to-end suite against real Redis, and a Docker build. The end-to-end tests cover the review loop, approvals that expire, and long runs that wait for a person.
-
-## Status
-
-Version 0.2.0 (milestone A22), under active development. The full loop is tested end to end with a real Git workspace, real tests and real Redis, but with stand-ins for the coding agent and the review service. **Live, only Claude Code is proven, in three small runs. Cursor and Perplexity are not.**
-
-- Claude Code has completed three small live runs in a throwaway project. Cursor has not completed one yet. The other adapters are experimental.
-- Claude Code uses your claude.ai plan and has file tools only: ACP runs the tests. See the [setup](docs/CLAUDE_CODE_SETUP.md).
-- Cancelling asks the agent to stop and shows whether it did. This is not yet proven with live Cursor, and GitHub Copilot cannot be stopped from ACP.
-- Approval constraints are refused, because nothing runs after an approval.
-- The daily spending limit counts an estimate for Cursor, which reports no cost. Set a limit in your provider accounts too.
-- Each run gets its own Git worktree and branch. This separates changes but is not a sandbox: agents can use the shell and the network.
+- **Live, only Claude Code is proven**, in three small runs and the comparison. The current code is not proven live with
+  Cursor or Perplexity. The other adapters are experimental.
 - The pull requests that ACP opens and the review by a fresh Cursor agent are tested with stand-ins only.
-- Agents can change files that acceptance commands run, unless you list them as protected.
-- The API and panel refuse requests from other websites but have no login, so keep them on your own machine.
+- Five weaknesses found by the comparison are **not fixed**; see the [case study](docs/CASE_STUDY.md#five-weaknesses-not-fixed).
+- A Git worktree per run separates changes. It is not a sandbox.
+- The API and panel have no login. Keep them on your own machine.
+- The daily spending limit partly counts estimates, and counts Claude Code calls on a plan as $0. Set limits in your
+  provider accounts too.
 
-Known defects are tracked openly in [docs/STABILISATION.md](docs/STABILISATION.md).
+## What to use instead
+
+- **One agent, one task:** your agent's own goal loop and code review, plus acceptance tests it cannot edit
+  ([templates/agent-gate](templates/agent-gate/)).
+- **Many agents in parallel:** one of the orchestrators above, after trying it on your own work.
+- **Independent verification:** branch protection with required checks, or one of the gates above.
+
+## How it was made
+
+I designed and directed the project. Most of the code, tests and documentation were written with AI coding agents. The
+agent that built ACP also wrote the hidden tests of the comparison.
 
 ## License
 
-[MIT](LICENSE). Designed and directed by [Nektarios Ioannou](https://github.com/Nektarios-I); most of the code was written with AI coding agents.
+[MIT](LICENSE). [Nektarios Ioannou](https://github.com/Nektarios-I).

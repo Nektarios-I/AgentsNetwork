@@ -1,0 +1,55 @@
+diff --git a/packages/evidence/src/redact.ts b/packages/evidence/src/redact.ts
+index 93fe138..7aae29b 100644
+--- a/packages/evidence/src/redact.ts
++++ b/packages/evidence/src/redact.ts
+@@ -48,5 +48,9 @@ export function isSensitivePath(path: string): boolean {
+     return !/\.(example|sample|template)$/.test(name);
+   }
+ 
+-  return /\.(pem|key|p12|pfx|jks|keystore|kdbx)$/.test(name) || /^(id_(rsa|dsa|ecdsa|ed25519)|\.npmrc|\.netrc|\.pgpass|credentials(\.json)?)$/.test(name);
++  return (
++    /\.(pem|key|p12|pfx|jks|keystore|kdbx)$/.test(name) ||
++    /^(id_(rsa|dsa|ecdsa|ed25519)|\.npmrc|\.netrc|\.pgpass|\.pypirc|\.git-credentials|credentials(\.json)?)$/.test(name) ||
++    /service[_-]account\.json$/.test(name)
++  );
+ }
+diff --git a/tests/integration/workspace-evidence.test.ts b/tests/integration/workspace-evidence.test.ts
+index bd801e9..605f553 100644
+--- a/tests/integration/workspace-evidence.test.ts
++++ b/tests/integration/workspace-evidence.test.ts
+@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import {
+   captureWorkspaceSnapshot,
+   collectWorkspaceDiff,
++  isSensitivePath,
+   redactSecrets,
+   runCheckCommand
+ } from "../../packages/evidence/src/index.ts";
+@@ -96,6 +97,27 @@ describe("check command", () => {
+   });
+ });
+ 
++describe("sensitive paths", () => {
++  it("withholds credential files in any folder and case", () => {
++    for (const path of [
++      ".git-credentials",
++      "home/.PyPirc",
++      "service-account.json",
++      "keys/service_account.json",
++      "a\\b\\prod-service-account.json",
++      "CONFIG/Prod_Service_Account.JSON"
++    ]) {
++      expect(isSensitivePath(path), path).toBe(true);
++    }
++  });
++
++  it("keeps similar ordinary files", () => {
++    for (const path of ["service.json", "service-account.ts", "src/service-account.json.md", "account.json"]) {
++      expect(isSensitivePath(path), path).toBe(false);
++    }
++  });
++});
++
+ describe("redaction", () => {
+   it("removes known key formats and configured values", () => {
+     const text = [
